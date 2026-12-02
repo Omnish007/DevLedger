@@ -38,7 +38,10 @@ import { NoteTableOverlay } from './NoteTableOverlay';
 import {
     attachSyncedReminderId,
     computeReminderDueIso,
+    createReminderSyncToken,
     extractReminderContextText,
+    isPendingReminderSyncClaimed,
+    registerPendingReminderSync,
 } from './smart-date-ui-helpers';
 
 interface Props {
@@ -88,6 +91,7 @@ export function NotesPage({
     const [loadedNotesOffset, setLoadedNotesOffset] = useState(0);
     const [notesLoading, setNotesLoading] = useState(true);
     const notesRequest = useRef(0);
+    const selectRequestRef = useRef(0);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [filter, setFilter] = useState('');
     const [filterProjectId, setFilterProjectId] = useState(focusProjectId || '');
@@ -250,6 +254,7 @@ export function NotesPage({
                     ).items,
                 () => projectIdRef.current,
                 {
+                    getNoteId: () => selectedIdRef.current,
                     onReminderSync: syncNoteReminder,
                     onReminderError: (caught) =>
                         setError(friendlyError(caught, 'Reminder could not be scheduled.')),
@@ -307,9 +312,11 @@ export function NotesPage({
     }, []);
 
     const unlockSelected = useCallback(
-        async (id: string) => {
+        async (id: string, requestId?: number) => {
+            const activeRequestId = requestId ?? ++selectRequestRef.current;
             try {
                 const n = await onUnlock(id);
+                if (!isMountedRef.current || activeRequestId !== selectRequestRef.current) return;
                 setUnlockedNote(n);
                 setTitle(n.title);
                 setContent(n.content);
@@ -322,7 +329,9 @@ export function NotesPage({
                 isDirty.current = false;
                 setSelectedId(id);
             } catch (caught) {
-                setError(friendlyError(caught, 'Unlock failed.'));
+                if (isMountedRef.current && activeRequestId === selectRequestRef.current) {
+                    setError(friendlyError(caught, 'Unlock failed.'));
+                }
             }
         },
         [editor, onUnlock],
@@ -330,13 +339,16 @@ export function NotesPage({
 
     const selectNote = useCallback(
         async (id: string) => {
-            if (id === selectedIdRef.current || !(await flushBeforeNavigation())) return;
+            if (id === selectedIdRef.current) return;
+            const requestId = ++selectRequestRef.current;
+            if (!(await flushBeforeNavigation())) return;
+            if (!isMountedRef.current || requestId !== selectRequestRef.current) return;
             revision.current += 1;
             setUnlockedNote(null);
             const listMatch = pageNotesRef.current.find((i) => i.id === id);
             if (listMatch?.locked) {
                 if (vaultStatus.unlocked) {
-                    await unlockSelected(id);
+                    await unlockSelected(id, requestId);
                     return;
                 }
                 setSelectedId(id);
@@ -344,17 +356,19 @@ export function NotesPage({
             }
             try {
                 const detail = await window.devLedger.notes.get(id);
-                if (!isMountedRef.current) return;
+                if (!isMountedRef.current || requestId !== selectRequestRef.current) return;
                 setPageNotes((c) =>
                     c.some((i) => i.id === id) ? c.map((i) => (i.id === id ? detail : i)) : [detail, ...c],
                 );
                 if (detail.locked && vaultStatus.unlocked) {
-                    await unlockSelected(id);
+                    await unlockSelected(id, requestId);
                     return;
                 }
                 setSelectedId(id);
             } catch (caught) {
-                if (isMountedRef.current) setError(friendlyError(caught, 'Note could not be opened.'));
+                if (isMountedRef.current && requestId === selectRequestRef.current) {
+                    setError(friendlyError(caught, 'Note could not be opened.'));
+                }
             }
         },
         [flushBeforeNavigation, unlockSelected, vaultStatus.unlocked],
@@ -491,22 +505,31 @@ export function NotesPage({
 
     function insertSmartDateReference(reference: SmartDateReference) {
         if (!editor || editor.isDestroyed) return;
+        const originNoteId = selectedIdRef.current;
+        const syncToken = reference.isReminder ? createReminderSyncToken() : null;
+        const insertedAttrs = syncToken ? { ...reference, syncToken } : reference;
         editor
             .chain()
             .focus()
             .insertContent([
-                { type: 'smartDate', attrs: reference },
+                { type: 'smartDate', attrs: insertedAttrs },
                 { type: 'text', text: ' ' },
             ])
             .run();
         if (reference.isReminder) {
             const contextText = extractReminderContextText(editor);
-            void syncNoteReminder(
+            const syncPromise = syncNoteReminder(
                 reference,
                 reference.isoUtc ?? computeReminderDueIso(reference.date, reference.time),
                 contextText,
-            )
-                .then((id) => attachSyncedReminderId(editor, reference.date, id, reference.time))
+            );
+            if (syncToken) registerPendingReminderSync(syncToken, syncPromise);
+            void syncPromise
+                .then((id) => {
+                    if (selectedIdRef.current !== originNoteId) return;
+                    if (syncToken && isPendingReminderSyncClaimed(syncToken)) return;
+                    attachSyncedReminderId(editor, reference.date, id, reference.time, syncToken);
+                })
                 .catch((caught) => setError(friendlyError(caught, 'Reminder could not be scheduled.')));
         }
         setError('');
@@ -528,16 +551,22 @@ export function NotesPage({
 
     async function createNote() {
         if (!(await flushBeforeNavigation())) return;
-        if (filter) setFilter('');
-        const note = await onCreate({
-            title: 'Untitled note',
-            content: '',
-            projectId: filterProjectId || null,
-        });
-        setPageNotes((c) => [note, ...c.filter((i) => i.id !== note.id)].slice(0, NOTES_PAGE_SIZE));
-        setNotesTotal((t) => t + 1);
-        setNotesOffset(0);
-        setSelectedId(note.id);
+        try {
+            const note = await onCreate({
+                title: 'Untitled note',
+                content: '',
+                projectId: filterProjectId || null,
+            });
+            selectRequestRef.current += 1;
+            if (filter) setFilter('');
+            setPageNotes((c) => [note, ...c.filter((i) => i.id !== note.id)].slice(0, NOTES_PAGE_SIZE));
+            setNotesTotal((t) => t + 1);
+            setNotesOffset(0);
+            setSelectedId(note.id);
+            setError('');
+        } catch (caught) {
+            setError(friendlyError(caught, 'Note could not be created.'));
+        }
     }
 
     async function createLinkedTaskFromNote() {
@@ -620,16 +649,22 @@ export function NotesPage({
         )
             return;
         const removed = selectedId;
-        await onDelete(removed);
-        revision.current += 1;
-        const remaining = pageNotes.filter((n) => n.id !== removed);
-        setPageNotes(remaining);
-        setNotesTotal((t) => Math.max(0, t - 1));
-        setSelectedId(null);
-        if (!remaining.length && notesOffset > 0) {
-            const nextOffset = Math.max(0, notesOffset - NOTES_PAGE_SIZE);
-            setNotesOffset(nextOffset);
-            await loadNotesPage(nextOffset);
+        try {
+            await onDelete(removed);
+            selectRequestRef.current += 1;
+            revision.current += 1;
+            const remaining = pageNotes.filter((n) => n.id !== removed);
+            setPageNotes(remaining);
+            setNotesTotal((t) => Math.max(0, t - 1));
+            setSelectedId(null);
+            setError('');
+            if (!remaining.length && notesOffset > 0) {
+                const nextOffset = Math.max(0, notesOffset - NOTES_PAGE_SIZE);
+                setNotesOffset(nextOffset);
+                await loadNotesPage(nextOffset);
+            }
+        } catch (caught) {
+            setError(friendlyError(caught, 'Note could not be deleted.'));
         }
     }
 
@@ -662,9 +697,13 @@ export function NotesPage({
                     onClearProjectFilter={() => setFilterProjectId('')}
                     onSelectNote={(id) => void selectNote(id)}
                     onPageChange={(nextOffset) => {
-                        setSelectedId(null);
-                        setUnlockedNote(null);
-                        setNotesOffset(nextOffset);
+                        void (async () => {
+                            if (!(await flushBeforeNavigation())) return;
+                            selectRequestRef.current += 1;
+                            setSelectedId(null);
+                            setUnlockedNote(null);
+                            setNotesOffset(nextOffset);
+                        })();
                     }}
                 />
             </ResizablePanel>

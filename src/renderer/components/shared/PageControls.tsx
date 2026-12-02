@@ -12,7 +12,7 @@ interface Props {
 
 export function PageControls({ offset, limit, total, onPageChange, disabled = false, className }: Props) {
     if (total <= limit && offset === 0) return null;
-    const start = total === 0 ? 0 : offset + 1;
+    const start = total === 0 || offset >= total ? 0 : offset + 1;
     const end = Math.min(offset + limit, total);
     const canGoBack = offset > 0;
     const canGoForward = offset + limit < total;

@@ -60,7 +60,15 @@ export function listTaskDependencies(
     const blocksPage = normalizePage(input.blocks);
     const dependsTotal = Number(
         (
-            db.prepare('SELECT count(*) AS total FROM task_dependencies WHERE task_id = ?').get(taskId) as {
+            db
+                .prepare(
+                    `SELECT count(*) AS total
+                     FROM task_dependencies td
+                     JOIN tasks src ON src.id = td.task_id
+                     JOIN tasks dep ON dep.id = td.depends_on_task_id
+                     WHERE td.task_id = ? AND src.deleted_at IS NULL AND dep.deleted_at IS NULL`,
+                )
+                .get(taskId) as {
                 total: number;
             }
         ).total,
@@ -68,23 +76,37 @@ export function listTaskDependencies(
     const blocksTotal = Number(
         (
             db
-                .prepare('SELECT count(*) AS total FROM task_dependencies WHERE depends_on_task_id = ?')
+                .prepare(
+                    `SELECT count(*) AS total
+                     FROM task_dependencies td
+                     JOIN tasks src ON src.id = td.task_id
+                     JOIN tasks dep ON dep.id = td.depends_on_task_id
+                     WHERE td.depends_on_task_id = ? AND src.deleted_at IS NULL AND dep.deleted_at IS NULL`,
+                )
                 .get(taskId) as { total: number }
         ).total,
     );
     const dependsOn = (
         db
             .prepare(
-                `SELECT depends_on_task_id FROM task_dependencies
-      WHERE task_id = ? ORDER BY depends_on_task_id LIMIT ? OFFSET ?`,
+                `SELECT td.depends_on_task_id
+                 FROM task_dependencies td
+                 JOIN tasks src ON src.id = td.task_id
+                 JOIN tasks dep ON dep.id = td.depends_on_task_id
+                 WHERE td.task_id = ? AND src.deleted_at IS NULL AND dep.deleted_at IS NULL
+                 ORDER BY td.depends_on_task_id LIMIT ? OFFSET ?`,
             )
             .all(taskId, dependsPage.limit, dependsPage.offset) as Array<{ depends_on_task_id: string }>
     ).map((row) => row.depends_on_task_id);
     const blocks = (
         db
             .prepare(
-                `SELECT task_id FROM task_dependencies
-      WHERE depends_on_task_id = ? ORDER BY task_id LIMIT ? OFFSET ?`,
+                `SELECT td.task_id
+                 FROM task_dependencies td
+                 JOIN tasks src ON src.id = td.task_id
+                 JOIN tasks dep ON dep.id = td.depends_on_task_id
+                 WHERE td.depends_on_task_id = ? AND src.deleted_at IS NULL AND dep.deleted_at IS NULL
+                 ORDER BY td.task_id LIMIT ? OFFSET ?`,
             )
             .all(taskId, blocksPage.limit, blocksPage.offset) as Array<{ task_id: string }>
     ).map((row) => row.task_id);

@@ -12,7 +12,9 @@ import { friendlyError } from '@/lib/utils';
 import { SmartDateOptionsFooter, type RemindOffset } from './SmartDateOptionsFooter';
 import { SmartDateRangeSummary } from './SmartDateRangeSummary';
 import {
+    awaitPendingReminderSync,
     buildDateAttrsFromSelection,
+    claimPendingReminderSync,
     computeReminderDueIso,
     consumePendingDatePicker,
     extractReminderContextText,
@@ -23,6 +25,7 @@ import {
 } from './smart-date-ui-helpers';
 
 export interface SmartDateNodeOptions {
+    getNoteId?: (() => string | null) | undefined;
     onReminderSync?:
         | ((attrs: SmartDateReference, dueAtIso: string | null, noteText?: string) => Promise<string | null>)
         | undefined;
@@ -44,6 +47,7 @@ export function SmartDateChipView({
     const format = (node.attrs['format'] as SmartDateDisplayFormat | undefined) ?? 'relative';
     const isReminder = Boolean(node.attrs['isReminder']);
     const reminderId = node.attrs['reminderId'] ? String(node.attrs['reminderId']) : null;
+    const syncToken = node.attrs['syncToken'] ? String(node.attrs['syncToken']) : null;
     const options = extension.options as SmartDateNodeOptions;
 
     const [open, setOpen] = useState(false);
@@ -59,6 +63,9 @@ export function SmartDateChipView({
         activeReminderIdRef.current = reminderId;
     }
     const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+    const syncVersionRef = useRef(0);
+    const pendingSyncCountRef = useRef(0);
+    const rollbackSnapshotRef = useRef<{ attrs: SmartDateReference; offset: RemindOffset } | null>(null);
     const presets = getSmartDatePresets().slice(0, 4);
 
     useEffect(() => {
@@ -78,21 +85,52 @@ export function SmartDateChipView({
         return activeReminderIdRef.current ?? reminderId;
     }
 
-    function syncAndCommit(nextAttrs: SmartDateReference, offset = remindOffset): Promise<void> {
-        updateAttributes(nextAttrs);
-        if (!options.onReminderSync) return Promise.resolve();
-        const runSync = syncQueueRef.current.then(async () => {
-            const currentId = nextAttrs.reminderId ?? currentReminderId();
-            const syncedAttrs = { ...nextAttrs, reminderId: currentId };
-            if (!syncedAttrs.isReminder) {
-                if (currentId) {
-                    await options.onReminderSync!(syncedAttrs, null).catch(() => undefined);
-                    activeReminderIdRef.current = null;
-                    updateAttributes({ reminderId: null });
-                }
-                return;
-            }
+    function syncAndCommit(nextAttrs: SmartDateReference, offset = remindOffset): Promise<boolean> {
+        const prevAttrs: SmartDateReference = {
+            date,
+            time,
+            isoUtc: node.attrs['isoUtc'] ? String(node.attrs['isoUtc']) : null,
+            timezone: String(node.attrs['timezone'] ?? ''),
+            source: String(node.attrs['source'] ?? ''),
+            endDate,
+            format,
+            isReminder,
+            reminderId: currentReminderId(),
+        };
+        const prevOffset = remindOffset;
+        const pendingToken = syncToken;
+        if (pendingToken) claimPendingReminderSync(pendingToken);
+
+        if (!options.onReminderSync) {
+            updateAttributes({ ...nextAttrs, syncToken: null });
+            return Promise.resolve(true);
+        }
+
+        if (pendingSyncCountRef.current === 0) {
+            rollbackSnapshotRef.current = { attrs: prevAttrs, offset: prevOffset };
+        }
+        pendingSyncCountRef.current += 1;
+        const version = ++syncVersionRef.current;
+
+        updateAttributes({ ...nextAttrs, syncToken: null });
+
+        const runSync = syncQueueRef.current.then(async (): Promise<boolean> => {
             try {
+                if (pendingToken && !currentReminderId()) {
+                    const resolvedId = await awaitPendingReminderSync(pendingToken);
+                    if (resolvedId) activeReminderIdRef.current = resolvedId;
+                }
+                const currentId = nextAttrs.reminderId ?? currentReminderId();
+                const syncedAttrs = { ...nextAttrs, reminderId: currentId };
+                if (!syncedAttrs.isReminder) {
+                    if (currentId) {
+                        await options.onReminderSync!(syncedAttrs, null).catch(() => undefined);
+                        activeReminderIdRef.current = null;
+                        updateAttributes({ reminderId: null });
+                    }
+                    if (version === syncVersionRef.current) rollbackSnapshotRef.current = null;
+                    return true;
+                }
                 const dueAtIso = computeReminderDueIso(
                     syncedAttrs.date,
                     syncedAttrs.time,
@@ -105,13 +143,34 @@ export function SmartDateChipView({
                 const nextId = await options.onReminderSync!(syncedAttrs, dueAtIso, noteText);
                 activeReminderIdRef.current = nextId;
                 updateAttributes({ reminderId: nextId });
+                if (version === syncVersionRef.current) rollbackSnapshotRef.current = null;
                 setDraftError('');
+                return true;
             } catch (caught) {
+                if (version === syncVersionRef.current && rollbackSnapshotRef.current) {
+                    const rollback = rollbackSnapshotRef.current;
+                    const resolvedReminderId = currentReminderId() ?? rollback.attrs.reminderId ?? null;
+                    updateAttributes({
+                        ...rollback.attrs,
+                        reminderId: resolvedReminderId,
+                        syncToken: null,
+                    });
+                    setRemindOffset(rollback.offset);
+                    setRangeEnabled(Boolean(rollback.attrs.endDate));
+                    setDisplayMonth(isoDateToLocalDate(rollback.attrs.date) ?? new Date());
+                    rollbackSnapshotRef.current = null;
+                }
                 setDraftError(friendlyError(caught, 'Reminder could not be updated.'));
                 options.onReminderError?.(caught);
+                return false;
+            } finally {
+                pendingSyncCountRef.current = Math.max(0, pendingSyncCountRef.current - 1);
             }
         });
-        syncQueueRef.current = runSync.catch(() => undefined);
+        syncQueueRef.current = runSync.then(
+            () => undefined,
+            () => undefined,
+        );
         return runSync;
     }
 
@@ -126,9 +185,11 @@ export function SmartDateChipView({
             });
             setDisplayMonth(isoDateToLocalDate(next.date) ?? displayMonth);
             if (next.isReminder) setRemindOffset('0');
-            await syncAndCommit(next, '0');
-            setDraft('');
-            setDraftError('');
+            const ok = await syncAndCommit(next, '0');
+            if (ok) {
+                setDraft('');
+                setDraftError('');
+            }
         } catch (caught) {
             setDraftError(caught instanceof Error ? caught.message : 'Unsupported Notion date expression.');
         }
@@ -146,11 +207,16 @@ export function SmartDateChipView({
             isReminder,
             reminderId: currentReminderId(),
         };
+        const pendingToken = syncToken;
+        if (pendingToken) claimPendingReminderSync(pendingToken);
         setOpen(false);
         deleteNode();
         if (!options.onReminderSync) return;
         const removeTask = syncQueueRef.current.then(async () => {
-            const latestId = currentReminderId();
+            let latestId = currentReminderId();
+            if (pendingToken && !latestId) {
+                latestId = await awaitPendingReminderSync(pendingToken);
+            }
             if (!latestId) return;
             await options.onReminderSync!({ ...snapshotAttrs, reminderId: latestId }, null).catch(
                 () => undefined,

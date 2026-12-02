@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useState } from 'react';
 import { AlertCircle, ArrowUpRight, FileText, FolderOpen, Plus, RefreshCw } from 'lucide-react';
 import type { DocumentRecord, WorkspaceNavigationTarget } from '@shared/contracts';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -87,6 +87,21 @@ export function DocumentsPage({
     });
 
     const { projectNames } = useProjectNames(visible.map((d) => d.projectId));
+
+    useEffect(() => {
+        if (!vaultUnlocked) setProtectWithVault(false);
+    }, [vaultUnlocked]);
+
+    async function openDocument(id: string) {
+        setNotice('');
+        setNoticeIsError(false);
+        try {
+            await onOpen(id);
+        } catch (caught) {
+            setNotice(friendlyError(caught, 'Document could not be opened.'));
+            setNoticeIsError(true);
+        }
+    }
 
     async function importFile() {
         setBusy(true);
@@ -225,7 +240,7 @@ export function DocumentsPage({
                                         <div className="min-w-0">
                                             <button
                                                 type="button"
-                                                onClick={() => void onOpen(doc.id)}
+                                                onClick={() => void openDocument(doc.id)}
                                                 disabled={doc.encrypted && !vaultUnlocked}
                                                 className="max-w-full truncate text-left text-sm font-medium hover:underline disabled:opacity-60"
                                             >
@@ -269,7 +284,7 @@ export function DocumentsPage({
                                             size="sm"
                                             className="h-8 px-2.5 text-xs"
                                             disabled={doc.encrypted && !vaultUnlocked}
-                                            onClick={() => void onOpen(doc.id)}
+                                            onClick={() => void openDocument(doc.id)}
                                         >
                                             Open <ArrowUpRight className="size-3.5" />
                                         </Button>
@@ -290,7 +305,7 @@ export function DocumentsPage({
                                 className="mt-4"
                                 size="sm"
                                 onClick={() => void importFile()}
-                                disabled={busy}
+                                disabled={busy || (protectWithVault && !vaultUnlocked)}
                             >
                                 <Plus className="size-3.5" />
                                 Import first document

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Circle, Play } from 'lucide-react';
 import type { TaskRecord, WorkspaceNavigationTarget } from '@shared/contracts';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +26,26 @@ export function DashboardReadyTasksSection({
     onCompleteTask,
     onStartTimer,
 }: DashboardReadyTasksSectionProps) {
+    const [busyTaskIds, setBusyTaskIds] = useState<Set<string>>(() => new Set());
+    const [startingTimer, setStartingTimer] = useState(false);
+
+    async function runRowAction(taskId: string, startsTimer: boolean, fn: () => Promise<void>) {
+        if (busyTaskIds.has(taskId) || (startsTimer && startingTimer)) return;
+        setBusyTaskIds((prev) => new Set(prev).add(taskId));
+        if (startsTimer) setStartingTimer(true);
+        try {
+            await fn();
+        } catch {
+            /* Action errors are surfaced by the route caller. */
+        } finally {
+            setBusyTaskIds((prev) => {
+                const next = new Set(prev);
+                next.delete(taskId);
+                return next;
+            });
+            if (startsTimer) setStartingTimer(false);
+        }
+    }
     return (
         <section className="flex min-w-0 flex-col rounded-[var(--workspace-radius)] border border-border bg-card shadow-[var(--shadow-xs)]">
             <div className="flex items-center justify-between border-b border-border/75 px-4 py-3">
@@ -63,7 +84,10 @@ export function DashboardReadyTasksSection({
                                 <button
                                     type="button"
                                     aria-label={`Complete ${task.title}`}
-                                    onClick={() => void onCompleteTask(task.id)}
+                                    disabled={busyTaskIds.has(task.id)}
+                                    onClick={() =>
+                                        void runRowAction(task.id, false, () => onCompleteTask(task.id))
+                                    }
                                     className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-success-subtle hover:text-success-foreground"
                                 >
                                     <Circle className="size-4" />
@@ -125,7 +149,10 @@ export function DashboardReadyTasksSection({
                                     variant="ghost"
                                     className="size-8 shrink-0 text-muted-foreground opacity-70 hover:text-foreground group-hover:opacity-100"
                                     aria-label={`Start timer for ${task.title}`}
-                                    onClick={() => void onStartTimer(task.id)}
+                                    disabled={busyTaskIds.has(task.id) || startingTimer}
+                                    onClick={() =>
+                                        void runRowAction(task.id, true, () => onStartTimer(task.id))
+                                    }
                                 >
                                     <Play className="size-3.5" />
                                 </Button>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
     EntityLinkRecord,
     EntityType,
@@ -36,8 +36,10 @@ export function RecordConnectionsPanel({
     const [reminders, setReminders] = useState<ReminderRecord[]>([]);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const requestRef = useRef(0);
 
-    const refresh = useCallback(async () => {
+    const refresh = useCallback(async (): Promise<boolean> => {
+        const requestId = ++requestRef.current;
         try {
             const reminderType = entityType === 'document' || hideReminders ? null : entityType;
             const [entityTags, linkPage, reminderPage] = await Promise.all([
@@ -58,6 +60,7 @@ export function RecordConnectionsPanel({
                           hasMore: false,
                       }),
             ]);
+            if (requestId !== requestRef.current) return false;
             setTags(entityTags);
             setLinks(linkPage.items);
             setReminders(reminderPage.items);
@@ -68,23 +71,32 @@ export function RecordConnectionsPanel({
             );
             if (refs.length) {
                 const resolved = await window.devLedger.operations.resolveRecordSummaries(refs);
+                if (requestId !== requestRef.current) return false;
                 setSummaries(resolved);
             } else {
                 setSummaries({});
             }
             setError('');
+            return true;
         } catch (caught) {
+            if (requestId !== requestRef.current) return false;
             setError(friendlyError(caught, 'Connections could not be loaded.'));
+            return false;
         }
     }, [entityType, entityId, hideReminders]);
 
     useEffect(() => {
+        setError('');
+        setBusy(false);
         void refresh();
+        return () => {
+            requestRef.current += 1;
+        };
     }, [refresh]);
 
     async function refreshAndNotify() {
-        await refresh();
-        onChanged?.();
+        const current = await refresh();
+        if (current) onChanged?.();
     }
 
     return (
@@ -111,6 +123,7 @@ export function RecordConnectionsPanel({
 
             {entityType !== 'document' && !hideReminders && (
                 <ReminderConnectionsSection
+                    key={`reminders:${entityType}:${entityId}`}
                     entityType={entityType}
                     entityId={entityId}
                     headingLevel={headingLevel}
@@ -123,6 +136,7 @@ export function RecordConnectionsPanel({
             )}
 
             <LinkConnectionsSection
+                key={`links:${entityType}:${entityId}`}
                 entityType={entityType}
                 entityId={entityId}
                 headingLevel={headingLevel}

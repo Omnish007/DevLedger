@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Plus, Trash2, UserRound } from 'lucide-react';
@@ -36,6 +36,7 @@ import { ContactProfilePane } from './ContactProfilePane';
 import { contactFormSchema, emptyContactForm, type ContactFormValues } from './contact-form-schema';
 
 interface Props {
+    focusContactId?: string | null | undefined;
     initialProjectId?: string | null | undefined;
     onConsumeFocus?: () => void;
     onCreate: (input: ContactInput) => Promise<void>;
@@ -47,6 +48,7 @@ interface Props {
 const PAGE_SIZE = 30;
 
 export function ContactsPage({
+    focusContactId,
     initialProjectId,
     onConsumeFocus,
     onCreate,
@@ -57,6 +59,9 @@ export function ContactsPage({
     const [open, setOpen] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [focusedContact, setFocusedContact] = useState<ContactRecord | null>(null);
+    const focusedContactRef = useRef<ContactRecord | null>(null);
+    focusedContactRef.current = focusedContact;
     const [pendingRemoval, setPendingRemoval] = useState<ContactRecord | null>(null);
     const [query, setQuery] = useState('');
     const {
@@ -64,7 +69,7 @@ export function ContactsPage({
         setProjectId: setFilterProjectId,
         offset,
         setOffset,
-    } = useInitialProjectFilter(initialProjectId, '', onConsumeFocus);
+    } = useInitialProjectFilter(initialProjectId, '');
     const deferredQuery = useDeferredValue(query.trim());
     const form = useForm<ContactFormValues>({
         resolver: zodResolver(contactFormSchema),
@@ -72,6 +77,9 @@ export function ContactsPage({
         mode: 'onChange',
     });
     const [busy, setBusy] = useState(false);
+    const onConsumeFocusRef = useRef(onConsumeFocus);
+    onConsumeFocusRef.current = onConsumeFocus;
+    const focusRequestRef = useRef(0);
 
     const fetchContacts = useCallback(
         (requestedOffset: number) =>
@@ -96,14 +104,60 @@ export function ContactsPage({
         offset,
         errorFallback: 'Contacts could not be loaded.',
         onLoaded: (page) => {
-            setSelectedId((cur) =>
-                cur && page.items.some((item) => item.id === cur) ? cur : (page.items[0]?.id ?? null),
-            );
+            setSelectedId((cur) => {
+                if (cur && page.items.some((item) => item.id === cur)) return cur;
+                if (cur && focusedContactRef.current?.id === cur) return cur;
+                return page.items[0]?.id ?? focusedContactRef.current?.id ?? null;
+            });
         },
     });
 
-    const { projectNames } = useProjectNames(visible.flatMap((c) => c.projectIds));
-    const activeContact = visible.find((item) => item.id === selectedId) ?? visible[0] ?? null;
+    useEffect(() => {
+        if (initialProjectId && initialProjectId !== filterProjectId) return;
+        if (focusContactId) {
+            if (pageLoading) return;
+            const match = visible.find((item) => item.id === focusContactId);
+            if (match) {
+                setFocusedContact(null);
+                setSelectedId(match.id);
+                onConsumeFocusRef.current?.();
+                return;
+            }
+            const requestId = ++focusRequestRef.current;
+            let active = true;
+            void window.devLedger.contacts
+                .get(focusContactId)
+                .then((contact) => {
+                    if (!active || requestId !== focusRequestRef.current) return;
+                    if (contact) {
+                        setFocusedContact(contact);
+                        setSelectedId(contact.id);
+                    } else {
+                        setFocusedContact(null);
+                    }
+                    onConsumeFocusRef.current?.();
+                })
+                .catch(() => {
+                    if (active && requestId === focusRequestRef.current) onConsumeFocusRef.current?.();
+                });
+            return () => {
+                active = false;
+            };
+        }
+        if (initialProjectId) {
+            onConsumeFocusRef.current?.();
+        }
+        return undefined;
+    }, [filterProjectId, focusContactId, initialProjectId, pageLoading, visible]);
+
+    const displayContacts = useMemo(() => {
+        if (!focusedContact || visible.some((item) => item.id === focusedContact.id)) return visible;
+        return [focusedContact, ...visible];
+    }, [focusedContact, visible]);
+
+    const { projectNames } = useProjectNames(displayContacts.flatMap((c) => c.projectIds));
+    const activeContact =
+        displayContacts.find((item) => item.id === selectedId) ?? displayContacts[0] ?? null;
 
     function beginEdit(contact: ContactRecord) {
         setEditingId(contact.id);
@@ -148,10 +202,16 @@ export function ContactsPage({
             projectId: values.projectId || null,
         };
         try {
-            if (editingId) await onUpdate(editingId, input);
-            else {
-                setOffset(0);
+            if (editingId) {
+                await onUpdate(editingId, input);
+                if (focusedContact?.id === editingId) {
+                    const updated = await window.devLedger.contacts.get(editingId).catch(() => null);
+                    if (updated) setFocusedContact(updated);
+                }
+            } else {
                 await onCreate(input);
+                setOffset(0);
+                setFocusedContact(null);
             }
             resetForm();
             setOpen(false);
@@ -170,10 +230,20 @@ export function ContactsPage({
         if (!pendingRemoval) return;
         setBusy(true);
         try {
-            await onRemove(pendingRemoval.id);
+            const removedId = pendingRemoval.id;
+            const deletingSoleOnLaterPage =
+                offset > 0 && visible.length <= 1 && visible.some((item) => item.id === removedId);
+            await onRemove(removedId);
+            if (focusedContact?.id === removedId) setFocusedContact(null);
             setPendingRemoval(null);
             setPageError('');
-            await loadPage();
+            const nextOffset = deletingSoleOnLaterPage ? Math.max(0, offset - PAGE_SIZE) : offset;
+            if (nextOffset !== offset) setOffset(nextOffset);
+            const page = await loadPage(nextOffset);
+            if (page && page.items.length === 0 && page.total > 0 && nextOffset > 0) {
+                const clamped = Math.max(0, Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE);
+                setOffset(clamped);
+            }
         } catch (cause) {
             setPageError(friendlyError(cause, 'Contact could not be removed.'));
         } finally {
@@ -213,6 +283,7 @@ export function ContactsPage({
                     className="min-w-[220px] max-w-md flex-1"
                     value={query}
                     onValueChange={(next) => {
+                        setFocusedContact(null);
                         setOffset(0);
                         setQuery(next);
                     }}
@@ -224,6 +295,7 @@ export function ContactsPage({
                     entityType="project"
                     value={filterProjectId}
                     onValueChange={(v) => {
+                        setFocusedContact(null);
                         setOffset(0);
                         setFilterProjectId(v);
                     }}
@@ -239,7 +311,7 @@ export function ContactsPage({
                 activeContact && (
                     <div className="contact-shell workspace-surface grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
                         <ContactListSidebar
-                            contacts={visible}
+                            contacts={displayContacts}
                             activeContactId={activeContact.id}
                             onSelect={setSelectedId}
                             onEdit={beginEdit}
@@ -256,7 +328,7 @@ export function ContactsPage({
                 )
             )}
 
-            {!pageLoading && !visible.length && !pageError && (
+            {!pageLoading && !displayContacts.length && !pageError && (
                 <Empty className="min-h-56">
                     <EmptyHeader>
                         <EmptyMedia variant="icon">
@@ -275,6 +347,8 @@ export function ContactsPage({
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
+                                    setFocusedContact(null);
+                                    setOffset(0);
                                     setQuery('');
                                     setFilterProjectId('');
                                 }}
@@ -301,7 +375,10 @@ export function ContactsPage({
                 limit={PAGE_SIZE}
                 total={total}
                 disabled={pageLoading}
-                onPageChange={setOffset}
+                onPageChange={(nextOffset) => {
+                    setFocusedContact(null);
+                    setOffset(nextOffset);
+                }}
             />
 
             <ContactFormDialog

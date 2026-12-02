@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Square } from 'lucide-react';
 import type { DashboardActiveTimerDetail, WorkspaceNavigationTarget } from '@shared/contracts';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,20 @@ export function DashboardActiveTimerBanner({
     onNavigateTarget,
     onStopTimer,
 }: DashboardActiveTimerBannerProps) {
+    const [stopping, setStopping] = useState(false);
+
+    async function handleStop() {
+        if (!onStopTimer || stopping) return;
+        setStopping(true);
+        try {
+            await onStopTimer(timerDetail.taskId);
+        } catch {
+            /* Action errors are surfaced by the route caller. */
+        } finally {
+            setStopping(false);
+        }
+    }
+
     return (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-3 text-xs">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -47,7 +62,8 @@ export function DashboardActiveTimerBanner({
                     size="sm"
                     variant="outline"
                     className="h-7 gap-1.5 text-xs"
-                    onClick={() => void onStopTimer(timerDetail.taskId)}
+                    disabled={stopping}
+                    onClick={() => void handleStop()}
                 >
                     <Square className="size-3" />
                     Stop timer

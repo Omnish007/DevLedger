@@ -150,6 +150,16 @@ export function writeProjectRecords(db: Database.Database, context: ProjectImpor
             if (!id) continue;
             const storedPath = documentObjects.get(text(document['id']));
             if (!storedPath) throw new Error('A document attachment was not copied into object storage.');
+            const rawSize = document['size_bytes'];
+            const sizeBytes =
+                rawSize === null ||
+                rawSize === undefined ||
+                typeof rawSize === 'boolean' ||
+                (typeof rawSize === 'string' && rawSize.trim() === '')
+                    ? -1
+                    : number(rawSize, -1);
+            if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0)
+                throw new Error('A document attachment has an invalid size.');
             const status = document['status'] === 'indexed' ? 'indexed' : 'queued';
             db.prepare(
                 `INSERT INTO documents (id, project_id, title, original_name, media_type, extension, size_bytes, sha256, object_relative_path, status, extracted_text, extraction_error, created_at, updated_at)
@@ -161,7 +171,7 @@ export function writeProjectRecords(db: Database.Database, context: ProjectImpor
                 text(document['original_name'], 'document'),
                 text(document['media_type'], 'application/octet-stream'),
                 text(document['extension']),
-                number(document['size_bytes']),
+                sizeBytes,
                 text(document['sha256']),
                 storedPath,
                 status,

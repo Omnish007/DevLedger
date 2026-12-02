@@ -25,6 +25,7 @@ const api: DevLedgerApi = {
     },
     projects: {
         listPage: (input) => invoke('projects:listPage', input ?? {}),
+        get: (id) => invoke('projects:get', id),
         getNames: (ids) => invoke('projects:getNames', ids),
         create: (input) => invoke('projects:create', input),
         update: (id, input) => invoke('projects:update', [id, input]),
@@ -46,6 +47,7 @@ const api: DevLedgerApi = {
     },
     tasks: {
         listPage: (input) => invoke('tasks:listPage', input ?? {}),
+        get: (id) => invoke('tasks:get', id),
         getTitles: (ids) => invoke('tasks:getTitles', ids),
         relationSummaries: (ids) => invoke('tasks:relationSummaries', ids),
         create: (input) => invoke('tasks:create', input),
@@ -68,6 +70,10 @@ const api: DevLedgerApi = {
         status: () => invoke('ai:status'),
         summarize: (query, projectId) => invoke('ai:summarize', [query, projectId ?? null]),
         indexSemanticKnowledge: () => invoke('ai:indexSemantic'),
+        syncSemanticKnowledge: () => invoke('ai:syncSemantic'),
+        getSemanticStats: () => invoke('ai:vectorStats'),
+        clearSemanticIndex: () => invoke('ai:clearSemantic'),
+        clearSummaryCache: () => invoke('ai:clearSummaryCache'),
         hybridSearch: (query, projectId) => invoke('ai:hybridSearch', [query, projectId ?? null]),
     },
     capture: {

@@ -56,7 +56,27 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
     const hideTimerRef = useRef<number | null>(null);
     const openMenuRef = useRef(false);
     const isDraggingRef = useRef(false);
+    const dragCleanupRef = useRef<(() => void) | null>(null);
     openMenuRef.current = colMenuOpen || rowMenuOpen;
+
+    const closeMenus = useCallback(() => {
+        openMenuRef.current = false;
+        setColMenuOpen(false);
+        setRowMenuOpen(false);
+    }, []);
+
+    const registerDragCleanup = useCallback((cleanup: () => void) => {
+        dragCleanupRef.current?.();
+        dragCleanupRef.current = cleanup;
+    }, []);
+
+    useEffect(
+        () => () => {
+            dragCleanupRef.current?.();
+            dragCleanupRef.current = null;
+        },
+        [],
+    );
 
     const selectionState = useEditorState({
         editor,
@@ -108,10 +128,16 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         const firstRow = tableEl.rows[0];
 
         const colDividers: ColDivider[] = [];
-        if (firstRow && firstRow.cells.length > 1) {
-            for (let i = 0; i < firstRow.cells.length - 1; i++) {
-                const colCellRect = firstRow.cells[i]!.getBoundingClientRect();
-                colDividers.push({ colIndex: i, left: colCellRect.right - canvasRect.left });
+        let colCount = 0;
+        if (firstRow) {
+            for (let i = 0; i < firstRow.cells.length; i++) {
+                const colCell = firstRow.cells[i]!;
+                const span = Math.max(1, colCell.colSpan || 1);
+                colCount += span;
+                if (i < firstRow.cells.length - 1) {
+                    const colCellRect = colCell.getBoundingClientRect();
+                    colDividers.push({ colIndex: colCount - 1, left: colCellRect.right - canvasRect.left });
+                }
             }
         }
 
@@ -145,7 +171,7 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
             colWidth: cellRect.width,
             colIndex,
             rowCount: tableEl.rows.length,
-            colCount: firstRow?.cells.length ?? 0,
+            colCount,
             colDividers,
             rowDividers,
         });
@@ -154,13 +180,21 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
     useEffect(() => {
         measure();
         if (!activeTarget) return;
-        const onScrollOrResize = () => window.requestAnimationFrame(measure);
+        let rafId: number | null = null;
+        const onScrollOrResize = () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            rafId = window.requestAnimationFrame(() => {
+                rafId = null;
+                measure();
+            });
+        };
         window.addEventListener('resize', onScrollOrResize);
         const scrollParent = canvasRef.current?.closest('.notes-editor-scroll');
         scrollParent?.addEventListener('scroll', onScrollOrResize, { passive: true });
         const observer = new ResizeObserver(onScrollOrResize);
         observer.observe(activeTarget.tableEl);
         return () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
             window.removeEventListener('resize', onScrollOrResize);
             scrollParent?.removeEventListener('scroll', onScrollOrResize);
             observer.disconnect();
@@ -169,6 +203,7 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
 
     useEffect(() => {
         if (!editor || editor.isDestroyed) return;
+        let rafId: number | null = null;
         const syncFromEditor = () => {
             if (openMenuRef.current || isDraggingRef.current) return;
             const selCell = findSelectionCell(editor);
@@ -178,11 +213,16 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
             } else if (!hideTimerRef.current) {
                 setActiveTarget((prev) => (prev && canvasRef.current?.contains(prev.tableEl) ? prev : null));
             }
-            window.requestAnimationFrame(measure);
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            rafId = window.requestAnimationFrame(() => {
+                rafId = null;
+                measure();
+            });
         };
         editor.on('selectionUpdate', syncFromEditor);
         editor.on('transaction', syncFromEditor);
         return () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
             editor.off('selectionUpdate', syncFromEditor);
             editor.off('transaction', syncFromEditor);
         };
@@ -230,9 +270,11 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         setColMenuOpen,
         rowMenuOpen,
         setRowMenuOpen,
+        closeMenus,
         dragIndicator,
         setDragIndicator,
         isDraggingRef,
+        registerDragCleanup,
         selectionState,
         clearHideTimer,
         scheduleHide,

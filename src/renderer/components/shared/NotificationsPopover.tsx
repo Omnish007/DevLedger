@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     AlarmClock,
     ArrowUpRight,
@@ -102,19 +102,23 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
     const [items, setItems] = useState<NotificationRecord[]>([]);
     const [permission, setPermission] = useState<WebPushPermission>(() => getWebNotificationPermission());
     const [error, setError] = useState('');
+    const requestRef = useRef(0);
 
     const loadInbox = useCallback(async () => {
         const api = window.devLedger?.notifications;
         if (!api) return;
+        const requestId = ++requestRef.current;
         try {
             const [unread, list] = await Promise.all([
                 typeof api.unreadCount === 'function' ? api.unreadCount() : Promise.resolve(0),
                 open && typeof api.list === 'function' ? api.list(filter, 30) : Promise.resolve(null),
             ]);
+            if (requestId !== requestRef.current) return;
             setUnreadCount(unread);
             if (list) setItems(list);
             setError('');
         } catch (caught) {
+            if (requestId !== requestRef.current) return;
             if (open) setError(friendlyError(caught, 'Notifications could not be loaded.'));
         }
     }, [open, filter]);
@@ -129,6 +133,7 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
         };
         window.addEventListener(NOTIFICATION_UPDATED_EVENT, onUpdated);
         return () => {
+            requestRef.current += 1;
             window.clearInterval(timer);
             window.removeEventListener(NOTIFICATION_UPDATED_EVENT, onUpdated);
         };
@@ -181,7 +186,16 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                         variant="ghost"
                         className="h-8 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                         disabled={!unreadCount}
-                        onClick={() => void window.devLedger.notifications.markAllRead().then(loadInbox)}
+                        onClick={() =>
+                            void window.devLedger.notifications
+                                .markAllRead()
+                                .then(loadInbox)
+                                .catch((caught) =>
+                                    setError(
+                                        friendlyError(caught, 'Notifications could not be marked read.'),
+                                    ),
+                                )
+                        }
                     >
                         <CheckCheck className="size-3.5" />
                         Read all
@@ -326,6 +340,14 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                                                             void window.devLedger.notifications
                                                                 .snooze(item.id, 60)
                                                                 .then(loadInbox)
+                                                                .catch((caught) =>
+                                                                    setError(
+                                                                        friendlyError(
+                                                                            caught,
+                                                                            'Notification could not be snoozed.',
+                                                                        ),
+                                                                    ),
+                                                                )
                                                         }
                                                     >
                                                         Snooze 1h
@@ -341,6 +363,14 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                                                         void window.devLedger.notifications
                                                             .markRead(item.id)
                                                             .then(loadInbox)
+                                                            .catch((caught) =>
+                                                                setError(
+                                                                    friendlyError(
+                                                                        caught,
+                                                                        'Notification could not be marked read.',
+                                                                    ),
+                                                                ),
+                                                            )
                                                     }
                                                 >
                                                     Mark read

@@ -167,9 +167,18 @@ export async function importProjectSnapshot(
             const sourcePath = resolve(extractedRoot, archiveRelative);
             if (!isInside(extractedRoot, sourcePath)) throw new Error('An attachment path is unsafe.');
             const sourceInfo = await lstat(sourcePath);
+            const rawSize = document['size_bytes'];
+            const expectedSize = Number(rawSize);
             if (
+                rawSize === null ||
+                rawSize === undefined ||
+                typeof rawSize === 'boolean' ||
+                (typeof rawSize === 'string' && rawSize.trim() === '') ||
+                !Number.isSafeInteger(expectedSize) ||
+                expectedSize < 0 ||
                 !sourceInfo.isFile() ||
                 sourceInfo.isSymbolicLink() ||
+                sourceInfo.size !== expectedSize ||
                 (await sha256(sourcePath, signal)) !== objectHash
             ) {
                 throw new Error(

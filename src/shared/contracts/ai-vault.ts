@@ -30,3 +30,16 @@ export interface SemanticIndexReport {
     chunks: number;
     completedAt: string;
 }
+
+export interface SemanticVectorStats {
+    activeModel: string | null;
+    activeGeneration: string | null;
+    indexedAt: string | null;
+    sources: number;
+    chunks: number;
+    eligibleSources: number;
+    pendingSources: number;
+    storageBytes: number;
+    cachedSummaries: number;
+    binaryQuantized: boolean;
+}

@@ -92,6 +92,10 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
         };
     }
 
+    getTaskById(id: string): TaskRecord | null {
+        return this.getTask(id) ?? null;
+    }
+
     getTaskTitles(ids: string[]): Record<string, string> {
         const uniqueIds = [...new Set(ids)]
             .filter((id) => typeof id === 'string' && id.length > 0)
@@ -160,6 +164,22 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
                     : null
                 : input.parentId;
         this.assertProjectExists(projectId);
+        if (projectId !== String(existing['project_id'])) {
+            const hasSubtasks = this.db
+                .prepare('SELECT 1 FROM tasks WHERE parent_id = ? AND deleted_at IS NULL LIMIT 1')
+                .get(id);
+            if (hasSubtasks) {
+                throw new Error('Cannot move a task to another project while it has active subtasks.');
+            }
+            const hasDependencies = this.db
+                .prepare(
+                    'SELECT 1 FROM task_dependencies WHERE task_id = ? OR depends_on_task_id = ? LIMIT 1',
+                )
+                .get(id, id);
+            if (hasDependencies) {
+                throw new Error('Cannot move a task to another project while it has task dependencies.');
+            }
+        }
         if (parentId) this.assertParent(parentId, projectId, id);
         if (parentId) {
             const cycle = this.db
@@ -225,11 +245,47 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
 
     removeTask(id: string): void {
         const now = nowIso();
-        const result = this.db
-            .prepare('UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL')
-            .run(now, now, id);
-        if (result.changes === 0) throw new Error('Task not found.');
-        this.addActivity('task', id, 'deleted', 'Moved task to trash');
+        const remove = () => {
+            const existing = this.db
+                .prepare('SELECT id FROM tasks WHERE id = ? AND deleted_at IS NULL')
+                .get(id) as { id: string } | undefined;
+            if (!existing) throw new Error('Task not found.');
+            const active = this.db
+                .prepare('SELECT id, started_at FROM time_entries WHERE task_id = ? AND is_active = 1')
+                .get(id) as { id: string; started_at: string } | undefined;
+            if (active) {
+                const startMs = Date.parse(active.started_at);
+                const endMs = Date.parse(now);
+                const seconds =
+                    Number.isFinite(startMs) && Number.isFinite(endMs)
+                        ? Math.max(0, Math.floor((endMs - startMs) / 1_000))
+                        : 0;
+                this.db
+                    .prepare(
+                        'UPDATE time_entries SET is_active = 0, ended_at = ?, duration_seconds = ? WHERE id = ? AND is_active = 1',
+                    )
+                    .run(now, seconds, active.id);
+            }
+            const result = this.db
+                .prepare(
+                    'UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+                )
+                .run(now, now, id);
+            if (result.changes === 0) throw new Error('Task not found.');
+            this.addActivity('task', id, 'deleted', 'Moved task to trash');
+        };
+        if (typeof this.db.transaction === 'function') {
+            this.db.transaction(remove).immediate();
+            return;
+        }
+        this.db.exec('BEGIN IMMEDIATE');
+        try {
+            remove();
+            this.db.exec('COMMIT');
+        } catch (error) {
+            this.db.exec('ROLLBACK');
+            throw error;
+        }
     }
 
     startTimer(taskId: string): string {

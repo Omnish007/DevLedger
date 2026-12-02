@@ -36,9 +36,20 @@ export function encryptVaultPayload(key: Buffer, plaintext: Buffer, aad: Buffer)
 }
 
 export function decryptVaultPayload(key: Buffer, payload: EncryptedValue, aad: Buffer): Buffer {
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(payload.nonce, 'base64'));
+    if (
+        typeof payload.nonce !== 'string' ||
+        typeof payload.tag !== 'string' ||
+        typeof payload.ciphertext !== 'string'
+    ) {
+        throw new Error('Encrypted vault payload metadata is malformed.');
+    }
+    const nonce = Buffer.from(payload.nonce, 'base64');
+    const tag = Buffer.from(payload.tag, 'base64');
+    if (nonce.length !== 12 || tag.length !== 16)
+        throw new Error('Encrypted vault payload metadata is malformed.');
+    const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
     decipher.setAAD(aad);
-    decipher.setAuthTag(Buffer.from(payload.tag, 'base64'));
+    decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(Buffer.from(payload.ciphertext, 'base64')), decipher.final()]);
 }
 

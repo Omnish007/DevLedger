@@ -26,7 +26,11 @@ export const noteInput = z.object({
     title: z.string().max(240).default('Untitled note'),
     content: z.string().max(2_000_000),
 });
-export const noteUpdate = noteInput.partial();
+export const noteUpdate = z.object({
+    projectId: z.string().uuid().nullable().optional(),
+    title: z.string().max(240).optional(),
+    content: z.string().max(2_000_000).optional(),
+});
 export const taskInput = z.object({
     projectId: z.string().uuid(),
     parentId: z.string().uuid().nullable().optional(),

@@ -22,6 +22,12 @@ export function registerAiHandlers(register: IpcRegistrar, context: IpcHandlerCo
     register('ai:indexSemantic', noInput, () =>
         jobs.enqueueAndWait('semantic.index', 'workspace', 'local', {}, { priority: 5 }),
     );
+    register('ai:syncSemantic', noInput, () =>
+        jobs.enqueueAndWait('semantic.sync', 'workspace', 'local', {}, { priority: 5 }),
+    );
+    register('ai:vectorStats', noInput, () => ollama.getSemanticStats());
+    register('ai:clearSemantic', noInput, () => ollama.clearSemanticIndex());
+    register('ai:clearSummaryCache', noInput, () => ollama.clearSummaryCache());
     register(
         'ai:hybridSearch',
         z.tuple([z.string().trim().min(1).max(500), projectFilter]),

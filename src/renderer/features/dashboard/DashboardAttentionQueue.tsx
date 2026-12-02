@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
     AlarmClock,
     AlertTriangle,
@@ -45,7 +46,24 @@ export function DashboardAttentionQueue({
     onResolveBlocker,
     onReminderAction,
 }: DashboardAttentionQueueProps) {
+    const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
     const totalCount = overdueItems.length + blockedItems.length + waitingItems.length + dueReminders.length;
+
+    async function runAction(key: string, fn: () => Promise<void>) {
+        if (busyKeys.has(key)) return;
+        setBusyKeys((prev) => new Set(prev).add(key));
+        try {
+            await fn();
+        } catch {
+            /* Action errors are surfaced by the route caller. */
+        } finally {
+            setBusyKeys((prev) => {
+                const next = new Set(prev);
+                next.delete(key);
+                return next;
+            });
+        }
+    }
 
     if (totalCount === 0) {
         if (loading) return null;
@@ -83,7 +101,10 @@ export function DashboardAttentionQueue({
                             <button
                                 type="button"
                                 aria-label={`Complete ${task.title}`}
-                                onClick={() => void onCompleteTask(task.id)}
+                                disabled={busyKeys.has(`complete:${task.id}`)}
+                                onClick={() =>
+                                    void runAction(`complete:${task.id}`, () => onCompleteTask(task.id))
+                                }
                                 className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-success-subtle hover:text-success-foreground"
                             >
                                 <Circle className="size-4" />
@@ -160,7 +181,12 @@ export function DashboardAttentionQueue({
                                 size="sm"
                                 variant="outline"
                                 className="h-8 gap-1 px-2.5 text-xs"
-                                onClick={() => void onResolveBlocker(item.blockerId)}
+                                disabled={busyKeys.has(`blocker:${item.blockerId}`)}
+                                onClick={() =>
+                                    void runAction(`blocker:${item.blockerId}`, () =>
+                                        onResolveBlocker(item.blockerId),
+                                    )
+                                }
                             >
                                 <Check className="size-3.5" />
                                 Resolve
@@ -227,7 +253,12 @@ export function DashboardAttentionQueue({
                                     size="sm"
                                     variant="outline"
                                     className="h-8 px-2.5 text-xs"
-                                    onClick={() => void onReminderAction(reminder.id, 'snooze')}
+                                    disabled={busyKeys.has(`reminder:${reminder.id}`)}
+                                    onClick={() =>
+                                        void runAction(`reminder:${reminder.id}`, () =>
+                                            onReminderAction(reminder.id, 'snooze'),
+                                        )
+                                    }
                                 >
                                     Snooze 1h
                                 </Button>
@@ -236,7 +267,12 @@ export function DashboardAttentionQueue({
                                     size="sm"
                                     variant="ghost"
                                     className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-                                    onClick={() => void onReminderAction(reminder.id, 'dismiss')}
+                                    disabled={busyKeys.has(`reminder:${reminder.id}`)}
+                                    onClick={() =>
+                                        void runAction(`reminder:${reminder.id}`, () =>
+                                            onReminderAction(reminder.id, 'dismiss'),
+                                        )
+                                    }
                                 >
                                     Dismiss
                                 </Button>

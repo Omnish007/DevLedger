@@ -32,34 +32,57 @@ export function startTaskTimer(context: TaskTimerContext, taskId: string): strin
 }
 
 export function stopTaskTimer(context: TaskTimerContext, taskId: string): number {
-    const active = context.db
-        .prepare(
-            'SELECT id, started_at, active_session_id FROM time_entries WHERE task_id = ? AND is_active = 1',
-        )
-        .get(taskId) as { id: string; started_at: string; active_session_id: string | null } | undefined;
-    if (!active) throw new Error('No active timer exists for this task.');
-    if (active.active_session_id !== context.sessionId)
-        throw new Error('Recover the interrupted timer before stopping it.');
-    const endedAt = nowIso();
-    const seconds = Math.max(0, Math.floor((Date.parse(endedAt) - Date.parse(active.started_at)) / 1_000));
-    context.db
-        .prepare(
-            'UPDATE time_entries SET ended_at = ?, duration_seconds = ?, is_active = 0 WHERE id = ? AND is_active = 1',
-        )
-        .run(endedAt, seconds, active.id);
-    context.addActivity(
-        'task',
-        taskId,
-        'timer_stopped',
-        `Stopped timer after ${elapsedMinutes(active.started_at, endedAt)} minutes`,
-    );
-    return seconds;
+    const stop = (): number => {
+        const active = context.db
+            .prepare(
+                'SELECT id, started_at, active_session_id FROM time_entries WHERE task_id = ? AND is_active = 1',
+            )
+            .get(taskId) as { id: string; started_at: string; active_session_id: string | null } | undefined;
+        if (!active) throw new Error('No active timer exists for this task.');
+        if (active.active_session_id !== context.sessionId)
+            throw new Error('Recover the interrupted timer before stopping it.');
+        const endedAt = nowIso();
+        const startMs = Date.parse(active.started_at);
+        const endMs = Date.parse(endedAt);
+        const seconds =
+            Number.isFinite(startMs) && Number.isFinite(endMs)
+                ? Math.max(0, Math.floor((endMs - startMs) / 1_000))
+                : 0;
+        context.db
+            .prepare(
+                'UPDATE time_entries SET ended_at = ?, duration_seconds = ?, is_active = 0 WHERE id = ? AND is_active = 1',
+            )
+            .run(endedAt, seconds, active.id);
+        context.addActivity(
+            'task',
+            taskId,
+            'timer_stopped',
+            `Stopped timer after ${Math.floor(seconds / 60)} minutes`,
+        );
+        return seconds;
+    };
+    if (typeof context.db.transaction === 'function') {
+        return context.db.transaction(stop).immediate();
+    }
+    context.db.exec('BEGIN IMMEDIATE');
+    try {
+        const seconds = stop();
+        context.db.exec('COMMIT');
+        return seconds;
+    } catch (error) {
+        context.db.exec('ROLLBACK');
+        throw error;
+    }
 }
 
 export function getActiveTaskTimer(context: TaskTimerContext): ActiveTimerRecord | null {
     const row = context.db
         .prepare(
-            'SELECT task_id, started_at, active_session_id, heartbeat_at FROM time_entries WHERE is_active = 1 LIMIT 1',
+            `SELECT te.task_id, te.started_at, te.active_session_id, te.heartbeat_at
+             FROM time_entries te
+             JOIN tasks t ON t.id = te.task_id
+             WHERE te.is_active = 1 AND t.deleted_at IS NULL
+             LIMIT 1`,
         )
         .get() as
         | {

@@ -88,12 +88,25 @@ export function buildTaskRelationSummaries(
         entry.waitingContactName = row.contact_name;
         entry.blockerFollowUpAt = row.follow_up_at;
     }
+    const activeEndpoint = (typeCol: string, idCol: string) => `(
+      (${typeCol} = 'project' AND EXISTS (SELECT 1 FROM projects p WHERE p.id = ${idCol} AND p.deleted_at IS NULL))
+      OR (${typeCol} = 'note' AND EXISTS (SELECT 1 FROM notes n WHERE n.id = ${idCol} AND n.deleted_at IS NULL))
+      OR (${typeCol} = 'task' AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = ${idCol} AND t.deleted_at IS NULL))
+      OR (${typeCol} = 'document' AND EXISTS (SELECT 1 FROM documents d WHERE d.id = ${idCol} AND d.deleted_at IS NULL))
+      OR (${typeCol} = 'contact' AND EXISTS (SELECT 1 FROM contacts c WHERE c.id = ${idCol} AND c.deleted_at IS NULL))
+    )`;
     const linkRows = db
         .prepare(
             `SELECT entity_id, count(*) AS total FROM (
-               SELECT source_id AS entity_id FROM entity_links WHERE source_type = 'task' AND source_id IN (${ph})
+               SELECT el.source_id AS entity_id
+               FROM entity_links el
+               WHERE el.source_type = 'task' AND el.source_id IN (${ph})
+                 AND ${activeEndpoint('el.target_type', 'el.target_id')}
                UNION ALL
-               SELECT target_id AS entity_id FROM entity_links WHERE target_type = 'task' AND target_id IN (${ph})
+               SELECT el.target_id AS entity_id
+               FROM entity_links el
+               WHERE el.target_type = 'task' AND el.target_id IN (${ph})
+                 AND ${activeEndpoint('el.source_type', 'el.source_id')}
              ) GROUP BY entity_id`,
         )
         .all(...uniqueIds, ...uniqueIds) as Array<{ entity_id: string; total: number }>;

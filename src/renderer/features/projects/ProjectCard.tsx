@@ -109,8 +109,17 @@ export function ProjectCard({
                     </div>
                 </div>
 
-                <h2 className="mt-3 truncate text-base font-semibold tracking-tight text-foreground group-hover:text-primary">
-                    {project.name}
+                <h2 className="mt-3 text-base font-semibold tracking-tight text-foreground">
+                    <button
+                        type="button"
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            onInspect(project);
+                        }}
+                        className="block w-full truncate rounded-sm text-left transition-colors group-hover:text-primary hover:text-primary"
+                    >
+                        {project.name}
+                    </button>
                 </h2>
                 {project.description && (
                     <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">

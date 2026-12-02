@@ -97,7 +97,13 @@ export function setColumnWidthPreset(
     colIndex: number,
     targetPct: number | null,
 ): void {
-    const colCount = tableEl.rows[0]?.cells.length ?? 0;
+    const firstRow = tableEl.rows[0];
+    let colCount = 0;
+    if (firstRow) {
+        for (let i = 0; i < firstRow.cells.length; i++) {
+            colCount += Math.max(1, firstRow.cells[i]!.colSpan || 1);
+        }
+    }
     if (colCount <= 1) return;
     if (targetPct === null) {
         applyLiveDomColumnPcts(tableEl, Array<null>(colCount).fill(null));
@@ -106,6 +112,7 @@ export function setColumnWidthPreset(
     }
     const clampedTarget = Math.min(80, Math.max(12, targetPct));
     const current = readDomColumnPcts(tableEl);
+    if (current.length !== colCount) return;
     const othersSum = current.reduce((acc, val, idx) => (idx === colIndex ? acc : acc + val), 0);
     const remaining = 100 - clampedTarget;
     const next = current.map((val, idx) => {

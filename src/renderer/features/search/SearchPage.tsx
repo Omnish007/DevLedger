@@ -42,6 +42,7 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
     const [semanticBusy, setSemanticBusy] = useState(false);
     const [semanticError, setSemanticError] = useState('');
     const [aiSummary, setAiSummary] = useState<AiSummary | null>(null);
+    const searchRequestSequence = useRef(0);
     const semanticRequestSequence = useRef(0);
     const summaryRequestSequence = useRef(0);
 
@@ -76,6 +77,9 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
             const ranked = await onHybridSearch(queryValue.trim(), scope === 'all' ? null : scope);
             if (requestId === semanticRequestSequence.current) {
                 setResults(ranked);
+                setTypeFilter((current) =>
+                    current !== 'all' && !ranked.some((item) => item.type === current) ? 'all' : current,
+                );
                 setPage(1);
                 if (summarizeIfFound && ranked.length > 0) void requestSummary(queryValue, scope);
             }
@@ -92,9 +96,11 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
     async function runQuery(nextQuery: string, nextScope = projectId) {
         if (!nextQuery.trim()) return;
         setQuery(nextQuery);
+        const searchRequestId = ++searchRequestSequence.current;
         semanticRequestSequence.current += 1;
         summaryRequestSequence.current += 1;
         setBusy(true);
+        setSemanticBusy(false);
         setAiBusy(false);
         setError('');
         setSearched(true);
@@ -105,18 +111,20 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
         let succeeded = false;
         try {
             const lexicalResults = await onSearch(nextQuery.trim(), nextScope === 'all' ? null : nextScope);
+            if (searchRequestId !== searchRequestSequence.current) return;
             setResults(lexicalResults);
             setTypeFilter('all');
             setPage(1);
             lexicalCount = lexicalResults.length;
             succeeded = true;
         } catch (caught) {
+            if (searchRequestId !== searchRequestSequence.current) return;
             setError(friendlyError(caught, 'Search failed.'));
             setResults([]);
         } finally {
-            setBusy(false);
+            if (searchRequestId === searchRequestSequence.current) setBusy(false);
         }
-        if (!succeeded) return;
+        if (!succeeded || searchRequestId !== searchRequestSequence.current) return;
         // Only invoke AI summary once at least one matching search result exists.
         if (aiEnabled && lexicalCount > 0) void requestSummary(nextQuery, nextScope);
         if (semanticEnabled)
@@ -138,10 +146,29 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
         }
         if (enabled && searched && query.trim())
             void rerankSemantically(query, projectId, aiEnabled && results.length === 0);
-        if (!enabled && searched && query.trim())
+        if (!enabled && searched && query.trim()) {
+            const searchRequestId = ++searchRequestSequence.current;
+            setBusy(true);
+            setError('');
             void onSearch(query.trim(), projectId === 'all' ? null : projectId)
-                .then(setResults)
-                .catch(() => undefined);
+                .then((lexicalResults) => {
+                    if (searchRequestId !== searchRequestSequence.current) return;
+                    setResults(lexicalResults);
+                    setTypeFilter((current) =>
+                        current !== 'all' && !lexicalResults.some((item) => item.type === current)
+                            ? 'all'
+                            : current,
+                    );
+                    setPage(1);
+                })
+                .catch((caught) => {
+                    if (searchRequestId !== searchRequestSequence.current) return;
+                    setError(friendlyError(caught, 'Search failed.'));
+                })
+                .finally(() => {
+                    if (searchRequestId === searchRequestSequence.current) setBusy(false);
+                });
+        }
     }
 
     function toggleAi(enabled: boolean) {
@@ -234,11 +261,21 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
                             type="button"
                             aria-label="Clear search"
                             onClick={() => {
+                                searchRequestSequence.current += 1;
+                                semanticRequestSequence.current += 1;
+                                summaryRequestSequence.current += 1;
                                 setQuery('');
                                 setResults([]);
+                                setTypeFilter('all');
+                                setPage(1);
                                 setSearched(false);
+                                setBusy(false);
+                                setAiBusy(false);
+                                setSemanticBusy(false);
                                 setAiSummary(null);
                                 setError('');
+                                setAiError('');
+                                setSemanticError('');
                             }}
                             className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                         >
@@ -307,24 +344,32 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
                                 className="h-7 text-xs"
                                 disabled={semanticBusy}
                                 onClick={() => {
+                                    const requestId = ++semanticRequestSequence.current;
                                     setSemanticBusy(true);
                                     setSemanticError('');
                                     void window.devLedger.ai
                                         .indexSemanticKnowledge()
-                                        .then(() =>
-                                            query.trim()
+                                        .then(() => {
+                                            if (requestId !== semanticRequestSequence.current)
+                                                return undefined;
+                                            return query.trim()
                                                 ? rerankSemantically(query.trim(), projectId)
-                                                : undefined,
-                                        )
-                                        .catch((caught) =>
-                                            setSemanticError(
-                                                friendlyError(
-                                                    caught,
-                                                    'Could not build local semantic index.',
-                                                ),
-                                            ),
-                                        )
-                                        .finally(() => setSemanticBusy(false));
+                                                : undefined;
+                                        })
+                                        .catch((caught) => {
+                                            if (requestId === semanticRequestSequence.current) {
+                                                setSemanticError(
+                                                    friendlyError(
+                                                        caught,
+                                                        'Could not build local semantic index.',
+                                                    ),
+                                                );
+                                            }
+                                        })
+                                        .finally(() => {
+                                            if (requestId === semanticRequestSequence.current)
+                                                setSemanticBusy(false);
+                                        });
                                 }}
                             >
                                 Build index now

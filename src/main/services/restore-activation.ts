@@ -32,8 +32,8 @@ async function rollbackMarker(dataDirectory: string, marker: RestoreMarker): Pro
     // If a staged item has moved, the corresponding staged path is absent and the
     // live path is the promoted copy. Remove only in that case; never delete the
     // untouched live workspace during recovery from an early crash.
-    if (!(await exists(stagedDatabase)) && (await exists(liveDatabase)))
-        await rm(liveDatabase, { force: true });
+    const restoredDatabaseWasPromoted = !(await exists(stagedDatabase));
+    if (restoredDatabaseWasPromoted && (await exists(liveDatabase))) await rm(liveDatabase, { force: true });
     if (marker.restoreHasObjects && !(await exists(stagedObjects)) && (await exists(liveObjects)))
         await rm(liveObjects, { recursive: true, force: true });
     if (await exists(backupDatabase)) {
@@ -44,7 +44,6 @@ async function rollbackMarker(dataDirectory: string, marker: RestoreMarker): Pro
         await rm(liveObjects, { recursive: true, force: true });
         await rename(backupObjects, liveObjects);
     }
-    const restoredDatabaseWasPromoted = !(await exists(stagedDatabase));
     for (const suffix of ['-wal', '-shm', '-journal']) {
         const backupSidecar = join(rollbackRoot, `northstar.sqlite${suffix}`);
         if (await exists(backupSidecar)) {
@@ -56,6 +55,8 @@ async function rollbackMarker(dataDirectory: string, marker: RestoreMarker): Pro
     }
     await rm(rollbackRoot, { recursive: true, force: true });
     await rm(join(dataDirectory, MARKER_NAME), { force: true });
+    if (restoredDatabaseWasPromoted)
+        await rm(marker.restoreDirectory, { recursive: true, force: true }).catch(() => undefined);
 }
 
 export async function hasStagedRestore(dataDirectory: string): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import type { VaultStatus } from '@shared/contracts';
 import { Badge } from '@/components/ui/badge';
@@ -32,6 +32,8 @@ export function SettingsVaultTab({
 }: SettingsVaultTabProps) {
     const [passphrase, setPassphrase] = useState('');
     const [confirmPassphrase, setConfirmPassphrase] = useState('');
+    const [rotatePassphrase, setRotatePassphrase] = useState('');
+    const [confirmRotatePassphrase, setConfirmRotatePassphrase] = useState('');
     const [recoveryKey, setRecoveryKey] = useState('');
     const [recoveryVisible, setRecoveryVisible] = useState(false);
     const [recoveryConfirmed, setRecoveryConfirmed] = useState(false);
@@ -42,6 +44,17 @@ export function SettingsVaultTab({
     const deviceUnlockEnabled = settings['vault.deviceUnlockEnabled'] === true;
     const timeoutMinutes =
         typeof settings['vault.autoLockMinutes'] === 'number' ? settings['vault.autoLockMinutes'] : 15;
+
+    useEffect(() => {
+        if (vaultStatus.unlocked) {
+            setPassphrase('');
+            setConfirmPassphrase('');
+            setUseRecovery(false);
+        } else {
+            setRotatePassphrase('');
+            setConfirmRotatePassphrase('');
+        }
+    }, [vaultStatus.unlocked]);
 
     async function runVault(action: () => Promise<void>, fallback: string) {
         setSaving(true);
@@ -208,6 +221,7 @@ export function SettingsVaultTab({
                                 size="sm"
                                 variant="outline"
                                 className="bg-card"
+                                disabled={saving}
                                 onClick={() => void runVault(onVaultLock, 'Lock failed.')}
                             >
                                 <LockKeyhole className="size-3.5" />
@@ -217,14 +231,14 @@ export function SettingsVaultTab({
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                if (passphrase !== confirmPassphrase) {
+                                if (rotatePassphrase !== confirmRotatePassphrase) {
                                     setError('The passphrases do not match.');
                                     return;
                                 }
                                 void runVault(async () => {
-                                    await onVaultChangePassphrase(passphrase);
-                                    setPassphrase('');
-                                    setConfirmPassphrase('');
+                                    await onVaultChangePassphrase(rotatePassphrase);
+                                    setRotatePassphrase('');
+                                    setConfirmRotatePassphrase('');
                                     setMessage('Vault passphrase changed.');
                                 }, 'Passphrase change failed.');
                             }}
@@ -238,8 +252,8 @@ export function SettingsVaultTab({
                                     autoComplete="new-password"
                                     minLength={12}
                                     placeholder="New passphrase"
-                                    value={passphrase}
-                                    onChange={(e) => setPassphrase(e.target.value)}
+                                    value={rotatePassphrase}
+                                    onChange={(e) => setRotatePassphrase(e.target.value)}
                                     required
                                 />
                                 <Input
@@ -248,15 +262,17 @@ export function SettingsVaultTab({
                                     autoComplete="new-password"
                                     minLength={12}
                                     placeholder="Confirm passphrase"
-                                    value={confirmPassphrase}
-                                    onChange={(e) => setConfirmPassphrase(e.target.value)}
+                                    value={confirmRotatePassphrase}
+                                    onChange={(e) => setConfirmRotatePassphrase(e.target.value)}
                                     required
                                 />
                                 <Button
                                     type="submit"
                                     size="sm"
                                     disabled={
-                                        saving || passphrase.length < 12 || passphrase !== confirmPassphrase
+                                        saving ||
+                                        rotatePassphrase.length < 12 ||
+                                        rotatePassphrase !== confirmRotatePassphrase
                                     }
                                 >
                                     Update passphrase
@@ -339,7 +355,14 @@ export function SettingsVaultTab({
                     id="vault-inactivity-timeout"
                     aria-label="Vault inactivity timeout"
                     value={String(timeoutMinutes)}
-                    onChange={(e) => void onSettingChange('vault.autoLockMinutes', Number(e.target.value))}
+                    disabled={saving}
+                    onChange={(e) => {
+                        const minutes = Number(e.target.value);
+                        void runVault(async () => {
+                            await onSettingChange('vault.autoLockMinutes', minutes);
+                            setMessage('Auto-lock timeout updated.');
+                        }, 'Auto-lock timeout could not be updated.');
+                    }}
                     className="w-44"
                 >
                     <NativeSelectOption value="0">Disabled</NativeSelectOption>

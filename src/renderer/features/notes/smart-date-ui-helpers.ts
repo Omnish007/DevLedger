@@ -3,25 +3,72 @@ import { formatNotionDateLabel, parseSmartDate, type SmartDateDisplayFormat } fr
 import type { SmartDateReference } from '@domain/smart-date-markdown';
 import { atLocalTime, toDateString } from '@domain/smart-date-notion';
 
+interface PendingReminderSyncEntry {
+    promise: Promise<string | null>;
+    claimed: boolean;
+}
+
+const pendingReminderSyncs = new Map<string, PendingReminderSyncEntry>();
+
+export function createReminderSyncToken(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `sync-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function registerPendingReminderSync(token: string, promise: Promise<string | null>): void {
+    const safePromise = promise.catch(() => null);
+    pendingReminderSyncs.set(token, { promise: safePromise, claimed: false });
+    void safePromise.finally(() => {
+        if (typeof globalThis.setTimeout === 'function') {
+            const timer = globalThis.setTimeout(() => {
+                pendingReminderSyncs.delete(token);
+            }, 30_000);
+            if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
+                (timer as { unref: () => void }).unref();
+            }
+        }
+    });
+}
+
+export function claimPendingReminderSync(token: string): void {
+    const entry = pendingReminderSyncs.get(token);
+    if (entry) entry.claimed = true;
+}
+
+export function isPendingReminderSyncClaimed(token: string): boolean {
+    return pendingReminderSyncs.get(token)?.claimed ?? false;
+}
+
+export async function awaitPendingReminderSync(token: string): Promise<string | null> {
+    const entry = pendingReminderSyncs.get(token);
+    if (!entry) return null;
+    return entry.promise;
+}
+
 export function attachSyncedReminderId(
     editor: Editor | null | undefined,
     date: string,
     reminderId: string | null,
     time?: string | null,
+    syncToken?: string | null,
 ): void {
     if (!editor || editor.isDestroyed || !reminderId) return;
     editor.state.doc.descendants((node, pos) => {
+        if (node.type.name !== 'smartDate' || !node.attrs['isReminder'] || node.attrs['reminderId']) {
+            return true;
+        }
         const matchesDate = node.attrs['date'] === date;
         const matchesTime = time === undefined || (node.attrs['time'] ?? null) === (time ?? null);
-        if (
-            node.type.name === 'smartDate' &&
-            matchesDate &&
-            matchesTime &&
-            node.attrs['isReminder'] &&
-            !node.attrs['reminderId']
-        ) {
+        const matches = syncToken ? node.attrs['syncToken'] === syncToken : matchesDate && matchesTime;
+        if (matches) {
             editor.view.dispatch(
-                editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, reminderId }),
+                editor.state.tr.setNodeMarkup(pos, undefined, {
+                    ...node.attrs,
+                    reminderId,
+                    syncToken: null,
+                }),
             );
             return false;
         }

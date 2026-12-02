@@ -9,6 +9,7 @@ import {
 import type { DashboardSummary, ProjectRecord, WorkspaceNavigationTarget } from '@shared/contracts';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { useProjectNames } from '@/hooks/useProjectNames';
 import { formatDate } from '@/lib/utils';
 import { DashboardActiveTimerBanner } from './DashboardActiveTimerBanner';
 import { DashboardAttentionQueue } from './DashboardAttentionQueue';
@@ -51,9 +52,6 @@ export function DashboardPage({
         day: 'numeric',
     }).format(new Date());
     const active = projects.filter((project) => project.status === 'active');
-    const projectName = (projectId: string | null) =>
-        (projectId ? projects.find((p) => p.id === projectId)?.name : undefined) ?? 'Project';
-
     const overdueItems = summary?.overdueTaskItems ?? [];
     const blockedItems = summary?.blockedItems ?? [];
     const waitingItems = summary?.waitingTasks ?? [];
@@ -62,6 +60,22 @@ export function DashboardPage({
     const noteActionItems = summary?.noteActionItems ?? [];
     const attentionCount = (summary?.overdueTasks ?? 0) + (summary?.blockedTasks ?? 0) + dueReminders.length;
     const timerDetail = summary?.activeTimerDetail ?? null;
+
+    const knownProjectIds = new Set(projects.map((p) => p.id));
+    const missingProjectIds = [
+        timerDetail?.projectId,
+        ...overdueItems.map((task) => task.projectId),
+        ...waitingItems.map((task) => task.projectId),
+        ...readyTasks.map((task) => task.projectId),
+    ]
+        .filter((id): id is string => Boolean(id))
+        .filter((id) => !knownProjectIds.has(id));
+    const { projectNames: resolvedProjectNames } = useProjectNames(missingProjectIds);
+    const projectName = (projectId: string | null) =>
+        (projectId
+            ? (projects.find((p) => p.id === projectId)?.name ?? resolvedProjectNames[projectId])
+            : undefined) ?? 'Project';
+    const activeProjectCount = summary?.activeProjects ?? active.length;
 
     const storySubtitle = loading
         ? undefined
@@ -109,7 +123,7 @@ export function DashboardPage({
             hint:
                 (summary?.attentionDocumentCount ?? 0) > 0
                     ? `${summary!.attentionDocumentCount} ${summary!.attentionDocumentCount === 1 ? 'doc needs' : 'docs need'} review`
-                    : `${active.length} active ${active.length === 1 ? 'project' : 'projects'}`,
+                    : `${activeProjectCount} active ${activeProjectCount === 1 ? 'project' : 'projects'}`,
             value: loading ? '—' : noteActionItems.length,
             onClick: () => onNavigate('notes'),
             tone: 'neutral',

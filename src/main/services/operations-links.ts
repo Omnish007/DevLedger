@@ -31,6 +31,16 @@ export function createEntityLink(
     return mapLink(row, 'outgoing');
 }
 
+function activeLinkEndpointClause(typeCol: string, idCol: string): string {
+    return `(
+      (${typeCol} = 'project' AND EXISTS (SELECT 1 FROM projects p WHERE p.id = ${idCol} AND p.deleted_at IS NULL))
+      OR (${typeCol} = 'note' AND EXISTS (SELECT 1 FROM notes n WHERE n.id = ${idCol} AND n.deleted_at IS NULL))
+      OR (${typeCol} = 'task' AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = ${idCol} AND t.deleted_at IS NULL))
+      OR (${typeCol} = 'document' AND EXISTS (SELECT 1 FROM documents d WHERE d.id = ${idCol} AND d.deleted_at IS NULL))
+      OR (${typeCol} = 'contact' AND EXISTS (SELECT 1 FROM contacts c WHERE c.id = ${idCol} AND c.deleted_at IS NULL))
+    )`;
+}
+
 export function listEntityLinksPage(
     db: Database.Database,
     entityType: EntityType,
@@ -39,13 +49,15 @@ export function listEntityLinksPage(
 ): PageResult<EntityLinkRecord> {
     assertEntityExists(db, entityType, entityId);
     const page = normalizePage(input);
+    const outgoingWhere = `source_type = ? AND source_id = ? AND ${activeLinkEndpointClause('target_type', 'target_id')}`;
+    const incomingWhere = `target_type = ? AND target_id = ? AND ${activeLinkEndpointClause('source_type', 'source_id')}`;
     const total = Number(
         (
             db
                 .prepare(
                     `SELECT
-      (SELECT count(*) FROM entity_links WHERE source_type = ? AND source_id = ?) +
-      (SELECT count(*) FROM entity_links WHERE target_type = ? AND target_id = ?) AS total`,
+      (SELECT count(*) FROM entity_links WHERE ${outgoingWhere}) +
+      (SELECT count(*) FROM entity_links WHERE ${incomingWhere}) AS total`,
                 )
                 .get(entityType, entityId, entityType, entityId) as { total: number }
         ).total,
@@ -53,9 +65,9 @@ export function listEntityLinksPage(
     const rows = db
         .prepare(
             `SELECT * FROM (
-      SELECT *, 'outgoing' AS direction FROM entity_links WHERE source_type = ? AND source_id = ?
+      SELECT *, 'outgoing' AS direction FROM entity_links WHERE ${outgoingWhere}
       UNION ALL
-      SELECT *, 'incoming' AS direction FROM entity_links WHERE target_type = ? AND target_id = ?
+      SELECT *, 'incoming' AS direction FROM entity_links WHERE ${incomingWhere}
     ) ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
         )
         .all(entityType, entityId, entityType, entityId, page.limit, page.offset) as Array<

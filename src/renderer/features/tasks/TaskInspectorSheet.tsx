@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     AlertTriangle,
     ArrowUpRight,
@@ -71,12 +71,25 @@ export function TaskInspectorSheet({
         offset: 0,
         hasMore: false,
     });
-    const [timeOffset, setTimeOffset] = useState(0);
+    const [timePagination, setTimePagination] = useState<{ taskId: string | null; offset: number }>({
+        taskId: null,
+        offset: 0,
+    });
     const [error, setError] = useState('');
+    const detailsRequestRef = useRef(0);
 
     const inspectedId = task?.id ?? null;
+    const timeOffset = timePagination.taskId === inspectedId ? timePagination.offset : 0;
+    const setTimeOffset = useCallback(
+        (nextOffset: number) => {
+            setTimePagination({ taskId: inspectedId, offset: nextOffset });
+        },
+        [inspectedId],
+    );
+
     const loadDetails = useCallback(async () => {
         if (!inspectedId) return;
+        const requestId = ++detailsRequestRef.current;
         try {
             const [blockerRes, depRes, timeRes] = await Promise.all([
                 window.devLedger.operations.listBlockersPage({
@@ -94,6 +107,7 @@ export function TaskInspectorSheet({
                     offset: timeOffset,
                 }),
             ]);
+            if (requestId !== detailsRequestRef.current) return;
             setBlockers(blockerRes.items);
             setDependsOn(depRes.dependsOn.items);
             setBlocks(depRes.blocks.items);
@@ -103,20 +117,29 @@ export function TaskInspectorSheet({
                 const resolved = await window.devLedger.operations.resolveRecordSummaries(
                     ids.map((id) => ({ type: 'task', id })),
                 );
+                if (requestId !== detailsRequestRef.current) return;
                 setDepSummaries(resolved);
             } else {
                 setDepSummaries({});
             }
             setError('');
         } catch (caught) {
-            setError(friendlyError(caught, 'Task details could not be loaded.'));
+            if (requestId === detailsRequestRef.current) {
+                setError(friendlyError(caught, 'Task details could not be loaded.'));
+            }
         }
     }, [inspectedId, timeOffset]);
 
     useEffect(() => {
-        setTimeOffset(0);
+        detailsRequestRef.current += 1;
+        setBlockers([]);
+        setDependsOn([]);
+        setBlocks([]);
+        setDepSummaries({});
+        setTimePage({ items: [], total: 0, limit: 25, offset: 0, hasMore: false });
+        setTimePagination({ taskId: inspectedId, offset: 0 });
         setError('');
-    }, [task?.id]);
+    }, [inspectedId]);
     useEffect(() => {
         void loadDetails();
     }, [loadDetails]);
@@ -268,7 +291,16 @@ export function TaskInspectorSheet({
                                             onChange={(e) =>
                                                 void onUpdate(task.id, {
                                                     status: e.target.value as TaskStatus,
-                                                }).then(refreshBoth)
+                                                })
+                                                    .then(refreshBoth)
+                                                    .catch((caught) =>
+                                                        setError(
+                                                            friendlyError(
+                                                                caught,
+                                                                'Task status could not be updated.',
+                                                            ),
+                                                        ),
+                                                    )
                                             }
                                             className="h-8 w-full text-xs"
                                         >
@@ -292,7 +324,16 @@ export function TaskInspectorSheet({
                                             onChange={(e) =>
                                                 void onUpdate(task.id, {
                                                     priority: e.target.value as TaskRecord['priority'],
-                                                }).then(refreshBoth)
+                                                })
+                                                    .then(refreshBoth)
+                                                    .catch((caught) =>
+                                                        setError(
+                                                            friendlyError(
+                                                                caught,
+                                                                'Task priority could not be updated.',
+                                                            ),
+                                                        ),
+                                                    )
                                             }
                                             className="h-8 w-full text-xs"
                                         >
@@ -335,6 +376,7 @@ export function TaskInspectorSheet({
 
                             <div className="rounded-xl border border-border/80 bg-card p-4 shadow-[var(--shadow-xs)]">
                                 <TaskBlockerSection
+                                    key={task.id}
                                     taskId={task.id}
                                     blockers={blockers}
                                     onUpdated={refreshBoth}
@@ -347,6 +389,7 @@ export function TaskInspectorSheet({
                             </div>
 
                             <TaskDependencySection
+                                key={task.id}
                                 taskId={task.id}
                                 projectId={task.projectId}
                                 dependsOn={dependsOn}
@@ -359,6 +402,7 @@ export function TaskInspectorSheet({
 
                             <div className="rounded-xl border border-border/80 bg-card p-4 shadow-[var(--shadow-xs)]">
                                 <TaskTimeSection
+                                    key={task.id}
                                     taskId={task.id}
                                     entries={timePage.items}
                                     total={timePage.total}

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { WorkspaceOperationsService } from '../../src/main/services/operations.ts';
+import { WorkspaceService } from '../../src/main/services/workspace.ts';
 import { MIGRATIONS } from '../../src/main/database/schema.ts';
+import { addTransactionAdapter } from './sqlite-transaction-adapter.ts';
 
 function createDatabase(): DatabaseSync {
     const db = new DatabaseSync(':memory:');
@@ -425,6 +427,38 @@ test('entity tag lists and assignments have an explicit 200-tag safety bound', (
             else assert.throws(() => operations.assignTag('note', 'n-1', tag.id), /at most 200 tags/i);
         }
         assert.equal(operations.listEntityTags('note', 'n-1').length, 200);
+    } finally {
+        db.close();
+    }
+});
+
+test('soft-deleting a task stops its active timer, cross-project moves guard children/deps, and deleted prerequisites are excluded', () => {
+    const db = createDatabase();
+    addTransactionAdapter(db);
+    try {
+        const workspace = new WorkspaceService(db as never);
+        const operations = new WorkspaceOperationsService(db as never);
+        const secondProject = workspace.createProject({ name: 'Second', type: 'ongoing' });
+
+        workspace.startTimer('t-1');
+        workspace.removeTask('t-1');
+        assert.equal(workspace.getActiveTimer(), null);
+        workspace.startTimer('t-2');
+        assert.equal(workspace.getActiveTimer()?.taskId, 't-2');
+        workspace.stopTimer('t-2');
+
+        const child = workspace.createTask({ projectId: 'p-1', parentId: 't-2', title: 'Subtask' });
+        assert.throws(
+            () => workspace.updateTask('t-2', { projectId: secondProject.id }),
+            /subtask|depend|project/i,
+        );
+
+        const blockerTask = workspace.createTask({ projectId: 'p-1', title: 'Prerequisite' });
+        operations.addDependency(child.id, blockerTask.id);
+        assert.equal(operations.listDependencies(child.id).dependsOn.total, 1);
+        workspace.removeTask(blockerTask.id);
+        assert.equal(operations.listDependencies(child.id).dependsOn.total, 0);
+        assert.deepEqual(operations.listDependencies(child.id).dependsOn.items, []);
     } finally {
         db.close();
     }

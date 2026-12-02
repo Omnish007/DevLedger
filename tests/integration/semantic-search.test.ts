@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS } from '../../src/main/database/schema.ts';
 import { OllamaService } from '../../src/main/services/ollama.ts';
+import { hydrateSummarySourceBody } from '../../src/main/services/ollama-summary.ts';
 import type { EmbeddingAdapter } from '../../src/main/services/embeddings.ts';
 
 function createDatabase(): DatabaseSync {
@@ -154,6 +155,19 @@ test('semantic index is generation-safe, excludes locked notes and fuses with le
             )
             .get() as { n: number };
         assert.equal(remaining.n, 0);
+
+        const statsBefore = semantic.getSemanticStats();
+        assert.equal(statsBefore.activeModel, 'embeddinggemma');
+        assert.equal(statsBefore.binaryQuantized, true);
+        assert.ok(statsBefore.chunks >= 3);
+        assert.ok(statsBefore.pendingSources >= 1);
+
+        const cleared = semantic.clearSemanticIndex();
+        assert.ok(cleared.deletedChunks >= 3);
+        const statsAfter = semantic.getSemanticStats();
+        assert.equal(statsAfter.chunks, 0);
+        assert.equal(statsAfter.activeModel, null);
+        assert.equal(semantic.clearSummaryCache().deletedSummaries, 0);
     } finally {
         globalThis.fetch = previousFetch;
         db.close();
@@ -246,6 +260,66 @@ test('semantic index strips HTML tags from note chunks and excerpts', async () =
         assert.doesNotMatch(chunk.content, /<p>|<h1>|<ul|<li/i);
         assert.doesNotMatch(chunk.excerpt, /<p>|<h1>|<ul|<li/i);
         assert.match(chunk.excerpt, /Payment provider gateway Verify settlement/);
+    } finally {
+        globalThis.fetch = previousFetch;
+        db.close();
+    }
+});
+
+test('semantic indexing blocks lock/delete TOCTOU leaks and purges prior embedding model chunks', async () => {
+    const db = createDatabase();
+    const previousFetch = globalThis.fetch;
+    let activeModel = 'nomic-embed-text:latest';
+    globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ models: [{ name: activeModel }] }), { status: 200 })) as typeof fetch;
+
+    let lockedDuringEmbed = false;
+    const racingAdapter: EmbeddingAdapter = {
+        async embed(inputs) {
+            if (!lockedDuringEmbed && inputs.some((t) => t.includes('Payment gateway plan'))) {
+                lockedDuringEmbed = true;
+                db.prepare(
+                    "UPDATE notes SET locked = 1, content = '', encrypted_payload = ? WHERE id = 'n-1'",
+                ).run(Buffer.from('ciphertext'));
+            }
+            return new KeywordEmbeddingAdapter().embed(inputs);
+        },
+    };
+    try {
+        const ai = new OllamaService(db as never, racingAdapter);
+        await ai.indexLocalKnowledge();
+        const leakedCount = (
+            db
+                .prepare(
+                    "SELECT count(*) AS n FROM semantic_chunks WHERE source_type = 'note' AND source_id = 'n-1'",
+                )
+                .get() as { n: number }
+        ).n;
+        assert.equal(leakedCount, 0);
+        assert.equal(
+            hydrateSummarySourceBody(db as never, {
+                type: 'note',
+                id: 'n-1',
+                title: 'Locked',
+                excerpt: 'leaked excerpt',
+                projectId: 'p-1',
+                updatedAt: new Date().toISOString(),
+            }),
+            '',
+        );
+
+        activeModel = 'qwen3-embedding:0.6b';
+        db.prepare(
+            `INSERT INTO app_settings (key, value_json, updated_at) VALUES ('ai.embeddingModel', '"qwen3-embedding:0.6b"', ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+        ).run(new Date().toISOString());
+        await ai.indexLocalKnowledge();
+        const oldModelChunks = (
+            db
+                .prepare("SELECT count(*) AS n FROM semantic_chunks WHERE model = 'nomic-embed-text:latest'")
+                .get() as { n: number }
+        ).n;
+        assert.equal(oldModelChunks, 0);
     } finally {
         globalThis.fetch = previousFetch;
         db.close();

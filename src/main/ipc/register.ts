@@ -50,6 +50,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     jobs.register('semantic.index', async (_payload, context) =>
         ollama.indexLocalKnowledge(context.signal, context.progress),
     );
+    jobs.register('semantic.sync', async (_payload, context) => ollama.syncSemanticKnowledge(context.signal));
     jobs.register('ai.summarize', async (payload, context) => {
         context.throwIfCancelled();
         return ollama.summarize(

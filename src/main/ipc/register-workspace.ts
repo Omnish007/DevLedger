@@ -81,6 +81,7 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
     register('projects:listPage', pageRequest, (input) =>
         workspace.listProjectsPage((input ?? {}) as PageRequest),
     );
+    register('projects:get', idInput, (id) => workspace.getProjectById(id));
     register('projects:getNames', z.array(idInput).max(200), (ids) => workspace.getProjectNames(ids));
     register('contacts:listPage', pageRequest, (input) =>
         workspace.listContactsPage((input ?? {}) as PageRequest),
@@ -175,6 +176,7 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
     register('capture:open', noInput, () => dependencies.openQuickCapture?.());
 
     register('tasks:listPage', pageRequest, (input) => workspace.listTasksPage((input ?? {}) as PageRequest));
+    register('tasks:get', idInput, (id) => workspace.getTaskById(id));
     register('tasks:getTitles', z.array(idInput).max(200), (ids) => workspace.getTaskTitles(ids));
     register('tasks:relationSummaries', z.array(idInput).max(200), (ids) =>
         workspace.getTaskRelationSummaries(ids),
@@ -218,18 +220,32 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
     });
 
     register('settings:list', noInput, () => workspace.getSettings());
-    register('settings:set', z.tuple([z.string().min(1).max(64), z.unknown()]), ([key, value]) => {
-        if (key === 'theme' && nativeTheme) {
-            nativeTheme.themeSource = value === 'light' || value === 'dark' ? value : 'system';
-        }
-        if (key === 'shortcuts.quickCapture') {
-            if (!isQuickCaptureShortcut(value))
-                throw new Error('Choose one of the supported quick-capture shortcuts.');
-            if (!dependencies.setQuickCaptureShortcut?.(value))
-                throw new Error(
-                    'That global shortcut is already in use by another application. Choose a different shortcut.',
-                );
-        }
-        workspace.setSetting(key, value);
-    });
+    register(
+        'settings:set',
+        z.tuple([
+            z.string().min(1).max(64),
+            z.unknown().refine((val) => {
+                if (val === undefined) return false;
+                try {
+                    return typeof JSON.stringify(val) === 'string';
+                } catch {
+                    return false;
+                }
+            }, 'Setting value must be JSON-serializable and cannot be undefined.'),
+        ]),
+        ([key, value]) => {
+            if (key === 'theme' && nativeTheme) {
+                nativeTheme.themeSource = value === 'light' || value === 'dark' ? value : 'system';
+            }
+            if (key === 'shortcuts.quickCapture') {
+                if (!isQuickCaptureShortcut(value))
+                    throw new Error('Choose one of the supported quick-capture shortcuts.');
+                if (!dependencies.setQuickCaptureShortcut?.(value))
+                    throw new Error(
+                        'That global shortcut is already in use by another application. Choose a different shortcut.',
+                    );
+            }
+            workspace.setSetting(key, value);
+        },
+    );
 }

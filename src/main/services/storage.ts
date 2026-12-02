@@ -1,13 +1,20 @@
-import { randomUUID, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { unwrapAttachmentKey, wrapAttachmentKey } from './attachment-crypto.ts';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, chmod, mkdir, open, rename, rm, stat } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, open, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type Database from 'better-sqlite3';
 import type { DocumentRecord, ImportResult, PageRequest, PageResult } from '../../shared/contracts.js';
 import { normalizePage, escapeLikeQuery } from '../../domain/pagination.ts';
-import { MIME_BY_EXTENSION, isPathInside, sha256File } from './storage-helpers.ts';
+import {
+    ALLOWED_EXTENSIONS,
+    MAX_IMPORT_BYTES,
+    MIME_BY_EXTENSION,
+    isPathInside,
+    sha256File,
+} from './storage-helpers.ts';
 import { mapDocumentRecord } from './storage-mappers.ts';
 import { normalizeObjectRelativePath } from './object-paths.ts';
 import { parseEncryptedDocumentMetadata, validateDocumentImportSource } from './storage-validation.ts';
@@ -18,6 +25,8 @@ export class DocumentStorageService {
     private readonly getVaultKey: (() => Buffer) | undefined;
     private readonly decryptedTemporaryFiles = new Set<string>();
     private readonly temporaryCleanupTimers = new Map<string, NodeJS.Timeout>();
+    private readonly temporaryCleanupParents = new Map<string, string>();
+    private cleanupGeneration = 0;
 
     constructor(db: Database.Database, dataDirectory: string, getVaultKey?: () => Buffer) {
         this.db = db;
@@ -60,6 +69,19 @@ export class DocumentStorageService {
         const partialPath = join(dirname(destination), `.${basename(destination)}.${randomUUID()}.partial`);
         let masterKey: Buffer | null = null;
         let dataKey: Buffer | null = null;
+        let streamedBytes = 0;
+        const streamedHasher = createHash('sha256');
+        const byteCounter = new Transform({
+            transform(chunk: Buffer, _encoding, callback) {
+                streamedBytes += chunk.length;
+                if (streamedBytes > MAX_IMPORT_BYTES) {
+                    callback(new Error('This file exceeds the 250 MB import limit.'));
+                    return;
+                }
+                streamedHasher.update(chunk);
+                callback(null, chunk);
+            },
+        });
         try {
             if (protectWithVault) {
                 masterKey = this.getVaultKey!();
@@ -70,10 +92,15 @@ export class DocumentStorageService {
                 cipher.setAAD(Buffer.from(`northstar-protected-document-data-v2:${id}:${sha256}`, 'utf8'));
                 await pipeline(
                     createReadStream(sourcePath),
+                    byteCounter,
                     cipher,
                     createWriteStream(partialPath, { flags: 'wx', mode: 0o600 }),
                 );
-                if ((await sha256File(sourcePath)) !== sha256)
+                if (
+                    streamedBytes !== sizeBytes ||
+                    streamedHasher.digest('hex') !== sha256 ||
+                    (await sha256File(sourcePath)) !== sha256
+                )
                     throw new Error('The selected document changed while it was being encrypted.');
                 encryptionMeta = JSON.stringify({
                     version: 2,
@@ -87,8 +114,11 @@ export class DocumentStorageService {
             } else {
                 await pipeline(
                     createReadStream(sourcePath),
+                    byteCounter,
                     createWriteStream(partialPath, { flags: 'wx', mode: 0o600 }),
                 );
+                if (streamedBytes !== sizeBytes || streamedHasher.digest('hex') !== sha256)
+                    throw new Error('The imported file changed while it was being copied.');
             }
             const partialHandle = await open(partialPath, 'r+');
             try {
@@ -225,6 +255,7 @@ export class DocumentStorageService {
         id: string,
         temporaryDirectory: string,
     ): Promise<{ path: string; temporary: boolean }> {
+        const generationAtStart = this.cleanupGeneration;
         const row = this.db
             .prepare(
                 `SELECT object_relative_path, sha256, stored_sha256, size_bytes, is_encrypted, encryption_meta, extension
@@ -240,6 +271,9 @@ export class DocumentStorageService {
             throw new Error('The stored document failed its SHA-256 integrity check.');
         if (Number(row['is_encrypted']) !== 1) return { path: objectPath, temporary: false };
         if (!this.getVaultKey) throw new Error('Protected document decryption is unavailable.');
+        const extension = String(row['extension'] ?? '').toLowerCase();
+        if (!ALLOWED_EXTENSIONS.has(extension))
+            throw new Error('Stored document extension failed validation.');
         const meta = parseEncryptedDocumentMetadata(
             row['encryption_meta'],
             String(row['sha256']),
@@ -247,17 +281,26 @@ export class DocumentStorageService {
         );
         const masterKey = this.getVaultKey();
         let dataKey: Buffer | null = null;
-        const root = join(temporaryDirectory, 'devledger-protected-documents');
-        const output = join(root, `${randomUUID()}${String(row['extension'])}`);
+        let root: string | null = null;
+        let output: string | null = null;
         try {
-            await mkdir(root, { recursive: true, mode: 0o700 });
-            await chmod(root, 0o700);
+            await mkdir(temporaryDirectory, { recursive: true, mode: 0o700 });
+            root = await mkdtemp(join(temporaryDirectory, 'devledger-protected-'));
+            output = join(root, `${randomUUID()}${extension}`);
+            if (!isPathInside(root, output))
+                throw new Error('Temporary protected document path failed validation.');
             dataKey = unwrapAttachmentKey(masterKey, meta.wrappedKey, id, String(row['sha256']));
-            const decipher = createDecipheriv('aes-256-gcm', dataKey, Buffer.from(meta.nonce, 'base64'));
+            const nonce = Buffer.from(meta.nonce, 'base64');
+            const tag = Buffer.from(meta.tag, 'base64');
+            if (nonce.length !== 12 || tag.length !== 16)
+                throw new Error(
+                    'This protected document uses unsupported or inconsistent encryption metadata.',
+                );
+            const decipher = createDecipheriv('aes-256-gcm', dataKey, nonce, { authTagLength: 16 });
             decipher.setAAD(
                 Buffer.from(`northstar-protected-document-data-v2:${id}:${String(row['sha256'])}`, 'utf8'),
             );
-            decipher.setAuthTag(Buffer.from(meta.tag, 'base64'));
+            decipher.setAuthTag(tag);
             await pipeline(
                 createReadStream(objectPath),
                 decipher,
@@ -270,18 +313,34 @@ export class DocumentStorageService {
             ) {
                 throw new Error('The decrypted document failed its size or integrity check.');
             }
-            this.decryptedTemporaryFiles.add(output);
+            let stillUnlocked = false;
+            let verificationKey: Buffer | null = null;
+            try {
+                verificationKey = this.getVaultKey();
+                stillUnlocked = verificationKey.length === 32;
+            } catch {
+                stillUnlocked = false;
+            } finally {
+                verificationKey?.fill(0);
+            }
+            if (this.cleanupGeneration !== generationAtStart || !stillUnlocked) {
+                throw new Error('Vault locked while opening protected document.');
+            }
+            const temporaryPath = output;
+            this.decryptedTemporaryFiles.add(temporaryPath);
+            this.temporaryCleanupParents.set(temporaryPath, root);
             const timer = setTimeout(
                 () => {
-                    void this.removeTemporaryFile(output);
+                    void this.removeTemporaryFile(temporaryPath);
                 },
                 10 * 60 * 1000,
             );
             timer.unref();
-            this.temporaryCleanupTimers.set(output, timer);
-            return { path: output, temporary: true };
+            this.temporaryCleanupTimers.set(temporaryPath, timer);
+            return { path: temporaryPath, temporary: true };
         } catch (error) {
-            await rm(output, { force: true }).catch(() => undefined);
+            if (output) await rm(output, { force: true }).catch(() => undefined);
+            if (root) await rm(root, { recursive: true, force: true }).catch(() => undefined);
             if (
                 error instanceof Error &&
                 /Unsupported state|unable to authenticate|authenticate data/i.test(error.message)
@@ -300,10 +359,14 @@ export class DocumentStorageService {
         if (timer) clearTimeout(timer);
         this.temporaryCleanupTimers.delete(path);
         this.decryptedTemporaryFiles.delete(path);
+        const parent = this.temporaryCleanupParents.get(path);
+        this.temporaryCleanupParents.delete(path);
         await rm(path, { force: true }).catch(() => undefined);
+        if (parent) await rm(parent, { recursive: true, force: true }).catch(() => undefined);
     }
 
     async cleanupDecryptedTemporaryFiles(): Promise<void> {
+        this.cleanupGeneration += 1;
         await Promise.all([...this.decryptedTemporaryFiles].map((path) => this.removeTemporaryFile(path)));
     }
 

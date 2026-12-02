@@ -29,7 +29,8 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
     const [backupPassphrase, setBackupPassphrase] = useState('');
     const [backupRecoveryKey, setBackupRecoveryKey] = useState('');
     const [useBackupRecovery, setUseBackupRecovery] = useState(false);
-    const [backupRestoreSecret, setBackupRestoreSecret] = useState('');
+    const [restorePassphrase, setRestorePassphrase] = useState('');
+    const [restoreRecoveryKey, setRestoreRecoveryKey] = useState('');
     const [restoreCopyPath, setRestoreCopyPath] = useState<string | null>(null);
     const [restoreRollbackAvailable, setRestoreRollbackAvailable] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -288,8 +289,8 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                         className="h-7 px-2.5 text-xs"
                         onClick={() => {
                             setUseBackupRecovery((v) => !v);
-                            setBackupPassphrase('');
-                            setBackupRestoreSecret('');
+                            setRestorePassphrase('');
+                            setRestoreRecoveryKey('');
                         }}
                     >
                         {useBackupRecovery ? 'Use passphrase' : 'Use recovery key'}
@@ -300,10 +301,14 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                     onSubmit={(e) => {
                         e.preventDefault();
                         void runAction(async () => {
-                            const secret = useBackupRecovery ? backupRestoreSecret : backupPassphrase;
+                            const secret = useBackupRecovery ? restoreRecoveryKey : restorePassphrase;
                             const path = await props.onRestoreBackup(secret, useBackupRecovery);
                             setRestoreCopyPath(path);
-                            if (path) setMessage(`Validated recovery copy ready: ${path}`);
+                            if (path) {
+                                setRestorePassphrase('');
+                                setRestoreRecoveryKey('');
+                                setMessage(`Validated recovery copy ready: ${path}`);
+                            }
                         }, 'Backup restore failed.');
                     }}
                     className="space-y-2"
@@ -315,11 +320,11 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                         <Input
                             id="backup-restore-secret"
                             type="password"
-                            value={useBackupRecovery ? backupRestoreSecret : backupPassphrase}
+                            value={useBackupRecovery ? restoreRecoveryKey : restorePassphrase}
                             onChange={(e) =>
                                 useBackupRecovery
-                                    ? setBackupRestoreSecret(e.target.value)
-                                    : setBackupPassphrase(e.target.value)
+                                    ? setRestoreRecoveryKey(e.target.value)
+                                    : setRestorePassphrase(e.target.value)
                             }
                             placeholder={useBackupRecovery ? 'Enter recovery key' : 'Enter backup passphrase'}
                             required
@@ -339,7 +344,9 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                         <Button
                             type="button"
                             size="sm"
+                            disabled={saving}
                             onClick={() => {
+                                if (saving) return;
                                 void (async () => {
                                     if (
                                         await confirm({
@@ -369,6 +376,7 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                         <Button
                             type="button"
                             size="sm"
+                            disabled={saving}
                             onClick={() =>
                                 void runAction(async () => {
                                     await props.onCommitRestoreActivation();
@@ -383,6 +391,7 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                             type="button"
                             size="sm"
                             variant="outline"
+                            disabled={saving}
                             onClick={() =>
                                 void runAction(props.onRollbackRestoreActivation, 'Rollback failed.')
                             }

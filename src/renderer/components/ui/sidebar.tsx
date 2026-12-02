@@ -41,6 +41,14 @@ function SidebarProvider({
     const toggleSidebar = React.useCallback(() => setOpen(!open), [open, setOpen]);
     React.useEffect(() => {
         const listener = (event: KeyboardEvent) => {
+            if (event.defaultPrevented) return;
+            if (
+                (event.target as HTMLElement | null)?.closest?.(
+                    'input, textarea, select, [contenteditable="true"], [contenteditable=""]',
+                )
+            ) {
+                return;
+            }
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
                 event.preventDefault();
                 toggleSidebar();
@@ -201,7 +209,7 @@ function SidebarGroupLabel({ className, ...props }: React.ComponentProps<'div'>)
         <div
             data-slot="sidebar-group-label"
             className={cn(
-                'flex h-8 shrink-0 items-center rounded-md px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/55 group-data-[state=collapsed]/sidebar-provider:hidden',
+                'flex h-8 shrink-0 items-center rounded-md px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/55 group-data-[state=collapsed]/sidebar-provider:hidden group-[[data-compact-open=true]]/sidebar-provider:flex',
                 className,
             )}
             {...props}
@@ -246,7 +254,8 @@ function SidebarMenuButton({
                 isActive
                     ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
                     : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground',
-                state === 'collapsed' && 'mx-auto size-9 justify-center px-0',
+                state === 'collapsed' &&
+                    'mx-auto size-9 justify-center px-0 group-[[data-compact-open=true]]/sidebar-provider:mx-0 group-[[data-compact-open=true]]/sidebar-provider:h-9 group-[[data-compact-open=true]]/sidebar-provider:w-full group-[[data-compact-open=true]]/sidebar-provider:justify-start group-[[data-compact-open=true]]/sidebar-provider:px-2.5',
                 className,
             )}
             {...props}

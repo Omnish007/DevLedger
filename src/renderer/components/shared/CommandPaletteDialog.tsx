@@ -52,7 +52,9 @@ export function CommandPaletteDialog({
                 .then((rows) => {
                     if (active) setQuickResults(rows);
                 })
-                .catch(() => undefined);
+                .catch(() => {
+                    if (active) setQuickResults([]);
+                });
         }, 150);
         return () => {
             active = false;
@@ -83,6 +85,7 @@ export function CommandPaletteDialog({
                             <CommandItem
                                 key={`${result.type}:${result.id}`}
                                 value={`record-${result.type}-${result.title}-${result.id}`}
+                                keywords={[result.title, result.excerpt, result.type, query]}
                                 onSelect={() => {
                                     onOpenChange(false);
                                     onNavigateTarget(

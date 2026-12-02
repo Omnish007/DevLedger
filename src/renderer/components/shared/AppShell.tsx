@@ -120,11 +120,11 @@ export function AppShell({
                             aria-current={activeView === item.id ? 'page' : undefined}
                         >
                             <Icon aria-hidden="true" strokeWidth={1.75} />
-                            <span className="min-w-0 flex-1 truncate group-data-[state=collapsed]/sidebar-provider:sr-only">
+                            <span className="min-w-0 flex-1 truncate group-data-[state=collapsed]/sidebar-provider:sr-only group-[[data-compact-open=true]]/sidebar-provider:not-sr-only group-[[data-compact-open=true]]/sidebar-provider:truncate">
                                 {item.label}
                             </span>
                             {item.shortcut && (
-                                <Kbd className="group-data-[state=collapsed]/sidebar-provider:hidden">
+                                <Kbd className="group-data-[state=collapsed]/sidebar-provider:hidden group-[[data-compact-open=true]]/sidebar-provider:inline-flex">
                                     {item.shortcut}
                                 </Kbd>
                             )}
@@ -155,13 +155,15 @@ export function AppShell({
                     collapsible={viewportMode === 'mobile' ? 'offcanvas' : 'icon'}
                     className="border-r border-sidebar-border [--sidebar-width:15.75rem] [--sidebar-width-icon:3.45rem]"
                 >
-                    <SidebarHeader className="px-3.5 pb-4 pt-4 group-data-[state=collapsed]/sidebar-provider:items-center group-data-[state=collapsed]/sidebar-provider:px-0">
+                    <SidebarHeader className="px-3.5 pb-4 pt-4 group-data-[state=collapsed]/sidebar-provider:items-center group-data-[state=collapsed]/sidebar-provider:px-0 group-[[data-compact-open=true]]/sidebar-provider:items-stretch group-[[data-compact-open=true]]/sidebar-provider:px-3.5 group-[[data-compact-open=true]]/sidebar-provider:[&_.min-w-0]:block">
                         <DevLedgerLogo />
                     </SidebarHeader>
 
-                    <SidebarContent className="gap-4 px-2.5 py-1 group-data-[state=collapsed]/sidebar-provider:px-2">
+                    <SidebarContent className="gap-4 px-2.5 py-1 group-data-[state=collapsed]/sidebar-provider:px-2 group-[[data-compact-open=true]]/sidebar-provider:px-2.5">
                         <SidebarGroup className="p-0">
-                            <SidebarGroupLabel className="h-6 px-2">Workspace</SidebarGroupLabel>
+                            <SidebarGroupLabel className="h-6 px-2 group-[[data-compact-open=true]]/sidebar-provider:flex">
+                                Workspace
+                            </SidebarGroupLabel>
                             <SidebarGroupContent>
                                 <SidebarMenu className="gap-0.5">
                                     {renderNavigation(workspaceNavigation)}
@@ -169,7 +171,9 @@ export function AppShell({
                             </SidebarGroupContent>
                         </SidebarGroup>
                         <SidebarGroup className="p-0">
-                            <SidebarGroupLabel className="h-6 px-2">Tools</SidebarGroupLabel>
+                            <SidebarGroupLabel className="h-6 px-2 group-[[data-compact-open=true]]/sidebar-provider:flex">
+                                Tools
+                            </SidebarGroupLabel>
                             <SidebarGroupContent>
                                 <SidebarMenu className="gap-0.5">
                                     {renderNavigation(utilityNavigation)}
@@ -178,22 +182,22 @@ export function AppShell({
                         </SidebarGroup>
                     </SidebarContent>
 
-                    <SidebarFooter className="px-2.5 pb-3 pt-2 group-data-[state=collapsed]/sidebar-provider:px-2">
-                        <SidebarSeparator className="mb-2.5 group-data-[state=collapsed]/sidebar-provider:mx-0" />
+                    <SidebarFooter className="px-2.5 pb-3 pt-2 group-data-[state=collapsed]/sidebar-provider:px-2 group-[[data-compact-open=true]]/sidebar-provider:px-2.5">
+                        <SidebarSeparator className="mb-2.5 group-data-[state=collapsed]/sidebar-provider:mx-0 group-[[data-compact-open=true]]/sidebar-provider:mx-2" />
                         <Button
                             variant="outline"
                             title="Quick capture (Ctrl+Shift+Space)"
-                            className="h-9 w-full justify-start gap-2 px-2.5 text-xs group-data-[state=collapsed]/sidebar-provider:mx-auto group-data-[state=collapsed]/sidebar-provider:size-9 group-data-[state=collapsed]/sidebar-provider:justify-center group-data-[state=collapsed]/sidebar-provider:p-0"
+                            className="h-9 w-full justify-start gap-2 px-2.5 text-xs group-data-[state=collapsed]/sidebar-provider:mx-auto group-data-[state=collapsed]/sidebar-provider:size-9 group-data-[state=collapsed]/sidebar-provider:justify-center group-data-[state=collapsed]/sidebar-provider:p-0 group-[[data-compact-open=true]]/sidebar-provider:mx-0 group-[[data-compact-open=true]]/sidebar-provider:h-9 group-[[data-compact-open=true]]/sidebar-provider:w-full group-[[data-compact-open=true]]/sidebar-provider:justify-start group-[[data-compact-open=true]]/sidebar-provider:px-2.5"
                             onClick={() => {
-                                if (viewportMode === 'mobile') setCompactSidebarOpen(false);
+                                if (isCompactViewport) setCompactSidebarOpen(false);
                                 onQuickCapture();
                             }}
                         >
                             <Plus className="size-3.5 shrink-0" />
-                            <span className="flex-1 truncate text-left group-data-[state=collapsed]/sidebar-provider:sr-only">
+                            <span className="flex-1 truncate text-left group-data-[state=collapsed]/sidebar-provider:sr-only group-[[data-compact-open=true]]/sidebar-provider:not-sr-only group-[[data-compact-open=true]]/sidebar-provider:truncate">
                                 Quick capture
                             </span>
-                            <Kbd className="px-1.5 text-[11px] tracking-tight group-data-[state=collapsed]/sidebar-provider:hidden">
+                            <Kbd className="px-1.5 text-[11px] tracking-tight group-data-[state=collapsed]/sidebar-provider:hidden group-[[data-compact-open=true]]/sidebar-provider:inline-flex">
                                 Ctrl ⇧ Space
                             </Kbd>
                         </Button>

@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core';
 import type { ChangeEvent } from 'react';
+import { validateMarkdownImport } from '@domain/markdown-import-safety';
 import { friendlyError } from '@/lib/utils';
 
 export async function importMarkdownIntoEditor(
@@ -18,8 +19,14 @@ export async function importMarkdownIntoEditor(
         return;
     }
     try {
+        const markdown = await file.text();
         if (editor.isDestroyed) return;
-        editor.commands.setContent(await file.text(), { contentType: 'markdown', emitUpdate: false });
+        const validationError = validateMarkdownImport(markdown);
+        if (validationError) {
+            onError(validationError);
+            return;
+        }
+        editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
         onLoaded(editor.getHTML());
         onError('');
     } catch (caught) {

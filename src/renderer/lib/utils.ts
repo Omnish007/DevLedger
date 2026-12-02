@@ -16,6 +16,7 @@ export function formatDate(value: string | null | undefined): string {
 
 export function formatRelative(value: string): string {
     const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
+    if (Number.isNaN(date.getTime())) return 'Invalid date';
     const delta = date.getTime() - Date.now();
     const days = Math.round(delta / 86_400_000);
     if (Math.abs(days) < 1) return 'Today';

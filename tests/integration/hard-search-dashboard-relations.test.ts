@@ -62,7 +62,7 @@ function seedHardWorkspace(db: DatabaseSync) {
         title: 'Finalize ledger partition schema',
         description: 'Required before replaying historical settlement batches.',
         priority: 'high',
-        dueDate: '2026-11-28',
+        dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
     });
     const replayTask = workspace.createTask({
         projectId: payments.id,
@@ -94,7 +94,7 @@ function seedHardWorkspace(db: DatabaseSync) {
         blockedTask.id,
         'Pending NPCI UAT IP whitelist approval',
         aarav.id,
-        '2026-12-01T09:00:00.000Z',
+        new Date(Date.now() + 10 * 86_400_000).toISOString(),
     );
     ops.createLink('note', webhookNote.id, 'task', readyTask.id, 'documents');
     ops.createReminder('task', readyTask.id, '2020-02-01T09:00:00.000Z', 'Rotate secret with security lead');

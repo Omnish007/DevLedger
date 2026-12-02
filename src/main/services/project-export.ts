@@ -243,6 +243,7 @@ export class ProjectExportService {
                 manifestBuffer.length,
             );
 
+            signal?.throwIfAborted();
             await mkdir(dirname(destination), { recursive: true });
             output = createWriteStream(partial, { flags: 'wx', mode: 0o600 });
             const archive = archiver('zip', { zlib: { level: 6 } });
@@ -257,14 +258,26 @@ export class ProjectExportService {
                     callback(null, chunk);
                 },
             });
+            let settled = false;
+            let rejectFn: ((error: Error) => void) | undefined;
             const completed = new Promise<void>((resolveComplete, rejectComplete) => {
-                output!.once('close', resolveComplete);
-                output!.once('error', rejectComplete);
-                archive.once('error', rejectComplete);
-                compressedLimit.once('error', (error) => {
+                const fail = (error: unknown) => {
+                    if (settled) return;
+                    settled = true;
+                    rejectComplete(error instanceof Error ? error : new Error('Project export failed.'));
+                };
+                rejectFn = fail;
+                output!.once('close', () => {
+                    if (settled) return;
+                    settled = true;
+                    resolveComplete();
+                });
+                output!.on('error', fail);
+                archive.on('error', fail);
+                compressedLimit.on('error', (error) => {
                     archive.abort();
                     output?.destroy(error);
-                    rejectComplete(error);
+                    fail(error);
                 });
             });
             abortHandler = () => {
@@ -272,6 +285,8 @@ export class ProjectExportService {
                     signal?.reason instanceof Error ? signal.reason : new Error('Project export cancelled.');
                 archive.abort();
                 output?.destroy(reason);
+                compressedLimit.destroy();
+                rejectFn?.(reason);
             };
             if (signal?.aborted) abortHandler();
             else signal?.addEventListener('abort', abortHandler, { once: true });
@@ -286,11 +301,27 @@ export class ProjectExportService {
                 });
             });
             archive.on('warning', (error) => archive.emit('error', error));
-            archive.pipe(compressedLimit).pipe(output);
-            for (const entry of archiveEntries) archive.file(entry.filePath, { name: entry.path });
-            archive.append(manifestBuffer, { name: 'manifest.json' });
-            await archive.finalize();
-            await completed;
+            if (signal?.aborted) {
+                await completed;
+            } else {
+                archive.pipe(compressedLimit).pipe(output);
+                for (const entry of archiveEntries) {
+                    if (signal?.aborted) break;
+                    archive.file(entry.filePath, { name: entry.path });
+                }
+                if (!signal?.aborted) {
+                    archive.append(manifestBuffer, { name: 'manifest.json' });
+                    void archive
+                        .finalize()
+                        .catch((error) =>
+                            archive.emit(
+                                'error',
+                                error instanceof Error ? error : new Error('Archive finalization failed.'),
+                            ),
+                        );
+                }
+                await completed;
+            }
             assertProjectCompressedArchiveSize((await stat(partial)).size);
             signal?.throwIfAborted();
             const handle = await open(partial, 'r+');

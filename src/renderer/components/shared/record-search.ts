@@ -23,10 +23,13 @@ export async function loadRecordChoices(
         offset: 0,
         query: query.trim().slice(0, 200),
     };
+    const exclude = <T extends { id: string }>(items: T[]): T[] =>
+        options.excludeId ? items.filter((item) => item.id !== options.excludeId) : items;
+
     switch (entityType) {
         case 'project': {
             const page = await api.projects.listPage({ ...input, includeArchived: true });
-            return page.items.map((item) => ({
+            return exclude(page.items).map((item) => ({
                 id: item.id,
                 label: item.name,
                 description: item.status.replaceAll('_', ' '),
@@ -34,7 +37,7 @@ export async function loadRecordChoices(
         }
         case 'note': {
             const page = await api.notes.listPage(input);
-            return page.items.map((item) => ({
+            return exclude(page.items).map((item) => ({
                 id: item.id,
                 label: item.title,
                 description: `Updated ${new Date(item.updatedAt).toLocaleDateString()}`,
@@ -46,17 +49,15 @@ export async function loadRecordChoices(
                 ...(options.projectId !== undefined ? { projectId: options.projectId } : {}),
                 includeCompleted: options.includeCompleted ?? true,
             });
-            return page.items
-                .filter((item) => item.id !== options.excludeId)
-                .map((item) => ({
-                    id: item.id,
-                    label: item.title,
-                    description: `${item.status.replaceAll('_', ' ')} · ${item.priority}`,
-                }));
+            return exclude(page.items).map((item) => ({
+                id: item.id,
+                label: item.title,
+                description: `${item.status.replaceAll('_', ' ')} · ${item.priority}`,
+            }));
         }
         case 'document': {
             const page = await api.documents.listPage(input);
-            return page.items.map((item) => ({
+            return exclude(page.items).map((item) => ({
                 id: item.id,
                 label: item.title,
                 description:
@@ -65,7 +66,7 @@ export async function loadRecordChoices(
         }
         case 'contact': {
             const page = await api.contacts.listPage(input);
-            return page.items.map((item) => ({
+            return exclude(page.items).map((item) => ({
                 id: item.id,
                 label: item.name,
                 description: [item.role, item.company].filter(Boolean).join(' · '),

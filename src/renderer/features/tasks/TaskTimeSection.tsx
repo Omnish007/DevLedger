@@ -224,17 +224,23 @@ export function TaskTimeSection({
                                         aria-label="Delete time entry"
                                         onClick={() => {
                                             void (async () => {
-                                                const ok = await confirm({
-                                                    title: 'Remove time entry?',
-                                                    description:
-                                                        'The entry will be removed and logged in activity history.',
-                                                    confirmLabel: 'Remove',
-                                                    destructive: true,
-                                                });
-                                                if (ok)
-                                                    await window.devLedger.operations
-                                                        .deleteTimeEntry(entry.id)
-                                                        .then(onUpdated);
+                                                try {
+                                                    const ok = await confirm({
+                                                        title: 'Remove time entry?',
+                                                        description:
+                                                            'The entry will be removed and logged in activity history.',
+                                                        confirmLabel: 'Remove',
+                                                        destructive: true,
+                                                    });
+                                                    if (ok) {
+                                                        await window.devLedger.operations.deleteTimeEntry(
+                                                            entry.id,
+                                                        );
+                                                        await onUpdated();
+                                                    }
+                                                } catch (e) {
+                                                    onError(friendlyError(e, 'Could not remove time entry.'));
+                                                }
                                             })();
                                         }}
                                     >

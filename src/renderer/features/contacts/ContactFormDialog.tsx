@@ -70,7 +70,11 @@ export function ContactFormDialog({
                     <div className="grid grid-cols-2 gap-3">
                         <label className="block space-y-1">
                             Role
-                            <NativeSelect {...form.register('role')} className="h-9 w-full text-xs">
+                            <NativeSelect
+                                {...form.register('role')}
+                                aria-invalid={Boolean(form.formState.errors.role)}
+                                className="h-9 w-full text-xs"
+                            >
                                 <NativeSelectOption value="client">Main client</NativeSelectOption>
                                 <NativeSelectOption value="project_manager">
                                     Project manager
@@ -88,6 +92,11 @@ export function ContactFormDialog({
                                     </NativeSelectOption>
                                 )}
                             </NativeSelect>
+                            {form.formState.errors.role && (
+                                <p role="alert" className="text-xs font-normal text-destructive">
+                                    {form.formState.errors.role.message}
+                                </p>
+                            )}
                         </label>
                         <label className="block space-y-1">
                             Project
@@ -107,7 +116,17 @@ export function ContactFormDialog({
                     <div className="grid grid-cols-2 gap-3">
                         <label className="block space-y-1">
                             Email
-                            <Input type="email" {...form.register('email')} maxLength={254} />
+                            <Input
+                                type="email"
+                                {...form.register('email')}
+                                maxLength={254}
+                                aria-invalid={Boolean(form.formState.errors.email)}
+                            />
+                            {form.formState.errors.email && (
+                                <p role="alert" className="text-xs font-normal text-destructive">
+                                    {form.formState.errors.email.message}
+                                </p>
+                            )}
                         </label>
                         <label className="block space-y-1">
                             Phone
@@ -133,30 +152,49 @@ export function ContactFormDialog({
                                 Add
                             </Button>
                         </div>
-                        {attributeFields.map((field, idx) => (
-                            <div key={field.id} className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
-                                <Input
-                                    placeholder="Field"
-                                    maxLength={40}
-                                    {...form.register(`customAttributes.${idx}.key`)}
-                                />
-                                <Input
-                                    placeholder="Value"
-                                    maxLength={500}
-                                    {...form.register(`customAttributes.${idx}.value`)}
-                                />
-                                <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="size-8"
-                                    aria-label={`Remove custom field ${idx + 1}`}
-                                    onClick={() => removeAttribute(idx)}
-                                >
-                                    <X className="size-3.5" />
-                                </Button>
-                            </div>
-                        ))}
+                        {attributeFields.map((field, idx) => {
+                            const rowError = form.formState.errors.customAttributes?.[idx];
+                            const keyError = rowError?.key;
+                            const valueError = rowError?.value;
+                            return (
+                                <div key={field.id} className="space-y-1">
+                                    <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
+                                        <Input
+                                            placeholder="Field"
+                                            maxLength={40}
+                                            aria-invalid={Boolean(keyError)}
+                                            {...form.register(`customAttributes.${idx}.key`)}
+                                        />
+                                        <Input
+                                            placeholder="Value"
+                                            maxLength={500}
+                                            aria-invalid={Boolean(valueError)}
+                                            {...form.register(`customAttributes.${idx}.value`)}
+                                        />
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="size-8"
+                                            aria-label={`Remove custom field ${idx + 1}`}
+                                            onClick={() => removeAttribute(idx)}
+                                        >
+                                            <X className="size-3.5" />
+                                        </Button>
+                                    </div>
+                                    {keyError?.message && (
+                                        <p role="alert" className="text-xs font-normal text-destructive">
+                                            {keyError.message}
+                                        </p>
+                                    )}
+                                    {valueError?.message && valueError.message !== keyError?.message && (
+                                        <p role="alert" className="text-xs font-normal text-destructive">
+                                            {valueError.message}
+                                        </p>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </section>
                     {form.formState.errors.root?.message && (
                         <p role="alert" className="text-destructive">

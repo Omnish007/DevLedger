@@ -18,9 +18,10 @@ export class DesktopWindowManager {
         this.permissionsConfigured = true;
         const isTrustedOrigin = (originUrl: string): boolean => {
             try {
+                const incoming = new URL(originUrl);
                 const devUrl = process.env['ELECTRON_RENDERER_URL'];
-                if (devUrl && originUrl.startsWith(new URL(devUrl).origin)) return true;
-                return originUrl.startsWith('file://');
+                if (devUrl && incoming.origin === new URL(devUrl).origin) return true;
+                return incoming.protocol === 'file:';
             } catch {
                 return false;
             }

@@ -15,7 +15,9 @@ export class OllamaEmbeddingAdapter implements EmbeddingAdapter {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ model, input: texts, truncate: false, keep_alive: '5m' }),
-            signal: signal ?? AbortSignal.timeout(120_000),
+            signal: signal
+                ? AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+                : AbortSignal.timeout(120_000),
         });
         if (!response.ok) throw new Error(`Ollama embedding request failed (HTTP ${response.status}).`);
         const payload: unknown = await response.json();

@@ -43,6 +43,10 @@ export class WorkspaceProjectsService extends WorkspaceContactsService {
         };
     }
 
+    getProjectById(id: string): ProjectRecord | null {
+        return this.getProject(id) ?? null;
+    }
+
     getProjectNames(ids: string[]): Record<string, string> {
         const uniqueIds = [...new Set(ids)].slice(0, 200);
         if (!uniqueIds.length) return {};

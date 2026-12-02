@@ -58,6 +58,73 @@ function dropSearchRebuildTriggers(db: Database.Database, triggerNames: string[]
     for (const name of triggerNames) db.exec(`DROP TRIGGER IF EXISTS temp.${name};`);
 }
 
+function getSourceTimestampColumn(db: Database.Database, spec: SearchIndexRebuildSpec): string | null {
+    if (!/^[a-z_]+$/.test(spec.sourceTable) || !/^[a-z_]+$/.test(spec.idField)) {
+        throw new Error(`Invalid search index specification for ${spec.name}.`);
+    }
+    if (!spec.columns.includes(spec.idField) || spec.columns.some((column) => !/^[a-z_]+$/.test(column))) {
+        throw new Error(`Invalid search index columns for ${spec.name}.`);
+    }
+    const columns = db.prepare(`PRAGMA table_info(${spec.sourceTable})`).all() as Array<{ name: string }>;
+    const columnNames = new Set(columns.map((column) => column.name));
+    if (!columnNames.has('id')) {
+        throw new Error(`Search source table ${spec.sourceTable} is missing an id column.`);
+    }
+    if (columnNames.has('updated_at')) return 'updated_at';
+    if (columnNames.has('indexed_at')) return 'indexed_at';
+    return null;
+}
+
+function buildReplaySelectSql(selectSql: string, timestampColumn: string): string {
+    const pattern = /\bid\s*>\s*\?\s*ORDER\s+BY\s+id\s+LIMIT\s+\?\s*;?\s*$/i;
+    if (!pattern.test(selectSql)) {
+        throw new Error(`Unsupported search rebuild query shape for replay: ${selectSql}`);
+    }
+    return selectSql.replace(pattern, `${timestampColumn} >= ? AND id > ? ORDER BY id LIMIT ?`);
+}
+
+function replayModifiedRows(
+    db: Database.Database,
+    spec: SearchIndexRebuildSpec,
+    rebuildStartedAt: string,
+    timestampColumn: string | null,
+    deleteById: Database.Statement<unknown[]>,
+    insert: Database.Statement<unknown[]>,
+): void {
+    if (!timestampColumn) return;
+    const selectModifiedIds = db.prepare(
+        `SELECT id FROM ${spec.sourceTable} WHERE ${timestampColumn} >= ? AND id > ? ORDER BY id LIMIT ?`,
+    );
+    const selectModifiedEligible = db.prepare(buildReplaySelectSql(spec.selectSql, timestampColumn));
+
+    let lastModifiedId = '';
+    while (true) {
+        const modifiedIds = selectModifiedIds.all(
+            rebuildStartedAt,
+            lastModifiedId,
+            SEARCH_REBUILD_BATCH_SIZE,
+        ) as Array<{ id: string }>;
+        if (modifiedIds.length === 0) break;
+        for (const row of modifiedIds) deleteById.run(row.id);
+        lastModifiedId = modifiedIds[modifiedIds.length - 1]?.id ?? lastModifiedId;
+    }
+
+    let lastEligibleId = '';
+    while (true) {
+        const eligibleRows = selectModifiedEligible.all(
+            rebuildStartedAt,
+            lastEligibleId,
+            SEARCH_REBUILD_BATCH_SIZE,
+        ) as SearchIndexRow[];
+        if (eligibleRows.length === 0) break;
+        for (const row of eligibleRows) {
+            deleteById.run(row.id);
+            insert.run(...spec.selectValues(row));
+        }
+        lastEligibleId = eligibleRows[eligibleRows.length - 1]?.id ?? lastEligibleId;
+    }
+}
+
 async function rebuildSearchIndex(
     db: Database.Database,
     spec: SearchIndexRebuildSpec,
@@ -72,6 +139,7 @@ async function rebuildSearchIndex(
     try {
         // An interrupted prior process may have left only its staging table behind.
         // The live index is never renamed until the replacement is complete.
+        const timestampColumn = getSourceTimestampColumn(db, spec);
         db.exec(`DROP TABLE IF EXISTS main.${stage};`);
         db.exec(spec.createSql);
         if (spec.initializeSql) db.exec(spec.initializeSql);
@@ -82,6 +150,7 @@ async function rebuildSearchIndex(
         const insert = db.prepare(
             `INSERT INTO ${stage}(${spec.columns.join(', ')}) VALUES (${spec.columns.map(() => '?').join(', ')})`,
         );
+        const rebuildStartedAt = new Date(Date.now() - 2_000).toISOString();
         let lastId = '';
         let scanned = 0;
 
@@ -120,6 +189,9 @@ async function rebuildSearchIndex(
         context.signal.throwIfAborted();
         withImmediateTransaction(db, () => {
             dropSearchRebuildTriggers(db, triggerNames);
+            // Replay changes since rebuildStartedAt so cross-connection writes (e.g.
+            // document-worker.ts) that do not fire TEMP triggers are never lost.
+            replayModifiedRows(db, spec, rebuildStartedAt, timestampColumn, deleteById, insert);
             // SQLite rewrites source-trigger SQL when an FTS table is renamed. Drop the
             // existing hooks inside this transaction, swap tables, then recreate them
             // against the stable public FTS table name. No app write can interleave.

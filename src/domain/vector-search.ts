@@ -8,12 +8,91 @@ export interface RankedResult<T extends RankedEntity> {
     score: number;
 }
 
-/** Approximate 400-token chunks with 15% word overlap; paragraph boundaries are preferred. */
-export function splitIntoChunks(value: string, targetWords = 400, overlapWords = 60): string[] {
+function splitDelimitedLine(line: string, delimiter: string): string[] {
+    if (delimiter === '\t') return line.split('\t').map((cell) => cell.trim());
+    const cells: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i]!;
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i += 1;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === delimiter && !inQuotes) {
+            cells.push(current.trim());
+            current = '';
+        } else {
+            current += ch;
+        }
+    }
+    cells.push(current.trim());
+    return cells;
+}
+
+/**
+ * Preserves schema context when chunking CSV/TSV tables by binding each cell to its column header.
+ */
+function serializeTabularBlock(paragraph: string): string[] | null {
+    const lines = paragraph
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+    if (lines.length < 3) return null;
+    for (const delimiter of ['\t', ','] as const) {
+        const header = splitDelimitedLine(lines[0]!, delimiter);
+        if (header.length < 2 || header.length > 24) continue;
+        if (header.some((col) => !col || col.length > 48)) continue;
+        const rows = lines.slice(1).map((line) => splitDelimitedLine(line, delimiter));
+        if (!rows.every((row) => row.length === header.length)) continue;
+        const formattedRows = rows.map((row) => row.map((val, idx) => `${header[idx]!}: ${val}`).join(' | '));
+        const groups: string[] = [];
+        for (let i = 0; i < formattedRows.length; i += 4) {
+            groups.push(formattedRows.slice(i, i + 4).join('; '));
+        }
+        return groups;
+    }
+    return null;
+}
+
+function expandStructuredParagraphs(normalized: string): string[] {
+    const rawBlocks = normalized
+        .split(/\n{2,}/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+    const expanded: string[] = [];
+    for (const block of rawBlocks) {
+        const tableGroups = serializeTabularBlock(block);
+        if (tableGroups) {
+            expanded.push(...tableGroups);
+            continue;
+        }
+        // Split Markdown headings into distinct sections so unrelated headings do not merge across chunk boundaries.
+        const headingSections = block
+            .split(/\n(?=#{1,3}\s+)/)
+            .map((part) => part.trim())
+            .filter(Boolean);
+        expanded.push(...headingSections);
+    }
+    return expanded;
+}
+
+/** Approximate 400-token chunks with 15% word overlap and character-length guard; paragraph and table boundaries are preferred. */
+export function splitIntoChunks(
+    value: string,
+    targetWords = 400,
+    overlapWords = 60,
+    maxChars = 3_200,
+): string[] {
     if (!Number.isInteger(targetWords) || targetWords < 40 || targetWords > 2_000)
         throw new Error('Chunk size must be between 40 and 2,000 words.');
     if (!Number.isInteger(overlapWords) || overlapWords < 0 || overlapWords >= targetWords)
         throw new Error('Chunk overlap must be smaller than the chunk size.');
+    if (!Number.isInteger(maxChars) || maxChars < 400 || maxChars > 24_000)
+        throw new Error('Chunk character limit must be between 400 and 24,000 characters.');
     const cleaned = [...value.replace(/\r\n?/g, '\n')]
         .map((ch) => {
             const code = ch.charCodeAt(0);
@@ -24,30 +103,63 @@ export function splitIntoChunks(value: string, targetWords = 400, overlapWords =
         .join('');
     const normalized = cleaned.trim();
     if (!normalized) return [];
-    const paragraphs = normalized
-        .split(/\n{2,}/)
-        .map((part) => part.trim())
-        .filter(Boolean);
+    const paragraphs = expandStructuredParagraphs(normalized);
     const chunks: string[] = [];
     let current: string[] = [];
     let wordCount = 0;
+    let charCount = 0;
     const emit = () => {
         if (current.length) chunks.push(current.join(' ').trim());
+    };
+    const pushSegment = (segment: string, count: number) => {
+        current.push(segment);
+        wordCount += count;
+        charCount += (charCount > 0 ? 1 : 0) + segment.length;
+    };
+    const rotateOverlap = () => {
+        const previousWords = current.join(' ').split(/\s+/).slice(-overlapWords);
+        const kept: string[] = [];
+        let keptChars = 0;
+        for (let i = previousWords.length - 1; i >= 0; i -= 1) {
+            const w = previousWords[i]!;
+            const nextChars = keptChars + (kept.length > 0 ? 1 : 0) + w.length;
+            if (nextChars > Math.floor(maxChars * 0.35)) break;
+            kept.unshift(w);
+            keptChars = nextChars;
+        }
+        current = kept.length ? [kept.join(' ')] : [];
+        wordCount = kept.length;
+        charCount = keptChars;
     };
     for (const paragraph of paragraphs) {
         const words = paragraph.split(/\s+/).filter(Boolean);
         let offset = 0;
         while (offset < words.length) {
-            const capacity = targetWords - wordCount;
-            const take = Math.min(capacity, words.length - offset);
-            current.push(words.slice(offset, offset + take).join(' '));
-            wordCount += take;
-            offset += take;
-            if (wordCount >= targetWords) {
+            const wordCapacity = Math.max(1, targetWords - wordCount);
+            let take = 0;
+            let addedChars = 0;
+            while (take < wordCapacity && offset + take < words.length) {
+                const nextWord = words[offset + take]!;
+                const nextLen = addedChars + (charCount + addedChars > 0 ? 1 : 0) + nextWord.length;
+                if (take > 0 && charCount + nextLen > maxChars) break;
+                if (take === 0 && charCount > 0 && charCount + 1 + nextWord.length > maxChars) break;
+                addedChars = nextLen;
+                take += 1;
+            }
+            if (take === 0) {
                 emit();
-                const previous = current.join(' ').split(/\s+/).slice(-overlapWords);
-                current = overlapWords ? [previous.join(' ')] : [];
-                wordCount = previous.length;
+                current = [];
+                wordCount = 0;
+                charCount = 0;
+                continue;
+            }
+            const slice = words.slice(offset, offset + take);
+            const joined = slice.join(' ');
+            pushSegment(joined.length > maxChars ? joined.slice(0, maxChars) : joined, take);
+            offset += take;
+            if (wordCount >= targetWords || charCount >= maxChars) {
+                emit();
+                rotateOverlap();
             }
         }
     }
@@ -72,25 +184,213 @@ export function cosineSimilarity(left: readonly number[], right: readonly number
     return dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm));
 }
 
+/** Int8 scalar quantization (SQ8) preserves ~99% cosine recall while shrinking SQLite vector storage 4x+. */
+export function quantizeInt8Vector(vector: readonly number[]): { bytes: Uint8Array; norm: number } {
+    if (!vector.length || vector.some((value) => !Number.isFinite(value))) {
+        throw new Error('Cannot quantize an empty or non-finite vector.');
+    }
+    let maxAbs = 0;
+    for (let i = 0; i < vector.length; i += 1) {
+        const abs = Math.abs(vector[i]!);
+        if (abs > maxAbs) maxAbs = abs;
+    }
+    const int8 = new Int8Array(vector.length);
+    if (maxAbs === 0) return { bytes: new Uint8Array(int8.buffer), norm: 0 };
+    const scale = 127 / maxAbs;
+    let normSq = 0;
+    for (let i = 0; i < vector.length; i += 1) {
+        const q = Math.max(-127, Math.min(127, Math.round(vector[i]! * scale)));
+        int8[i] = q;
+        normSq += q * q;
+    }
+    return {
+        bytes: new Uint8Array(int8.buffer, int8.byteOffset, int8.byteLength),
+        norm: Math.sqrt(normSq),
+    };
+}
+
+export function cosineSimilarityInt8(
+    queryVector: readonly number[],
+    queryNorm: number,
+    quantizedBytes: Uint8Array,
+    quantizedNorm: number,
+): number {
+    if (
+        !queryVector.length ||
+        queryVector.length !== quantizedBytes.byteLength ||
+        queryNorm <= 0 ||
+        quantizedNorm <= 0
+    ) {
+        return Number.NEGATIVE_INFINITY;
+    }
+    const int8 = new Int8Array(quantizedBytes.buffer, quantizedBytes.byteOffset, quantizedBytes.byteLength);
+    let dot = 0;
+    for (let i = 0; i < queryVector.length; i += 1) {
+        dot += queryVector[i]! * int8[i]!;
+    }
+    return dot / (queryNorm * quantizedNorm);
+}
+
+/**
+ * Normalized Convex Combination fusion (Bruch et al., 2023): preserves relevance score magnitudes
+ * across lexical BM25 and dense cosine retrievers, with optional soft project-mention boost.
+ */
+export function convexCombinationFusion<T extends RankedEntity & { projectId?: string | null }>(
+    lexicalScored: ReadonlyArray<RankedResult<T>>,
+    semanticScored: ReadonlyArray<RankedResult<T>>,
+    options: {
+        alpha?: number;
+        boostedProjectIds?: ReadonlySet<string>;
+        projectBoost?: number;
+    } = {},
+): RankedResult<T>[] {
+    const alpha = options.alpha ?? 0.65;
+    const projectBoost = options.projectBoost ?? 0.16;
+    const boostedProjectIds = options.boostedProjectIds;
+
+    const topLex = lexicalScored[0]?.score ?? 0;
+    const topSem = semanticScored[0]?.score ?? 0;
+    const minSem = semanticScored.length
+        ? Math.min(semanticScored[semanticScored.length - 1]!.score, topSem * 0.85)
+        : 0;
+    const semSpan = Math.max(topSem - minSem, 0.04);
+
+    const fused = new Map<string, { result: T; lex: number; sem: number }>();
+
+    lexicalScored.forEach((entry, rank) => {
+        const key = `${entry.result.type}:${entry.result.id}`;
+        const rawNorm = topLex > 0 ? Math.max(0, Math.min(1, entry.score / topLex)) : 0;
+        const rankTerm = 1 / (1 + rank * 0.25);
+        const lexScore = rawNorm * 0.8 + rankTerm * 0.2;
+        const current = fused.get(key);
+        if (!current) {
+            fused.set(key, { result: entry.result, lex: lexScore, sem: 0 });
+        } else if (lexScore > current.lex) {
+            current.lex = lexScore;
+        }
+    });
+
+    semanticScored.forEach((entry, rank) => {
+        const key = `${entry.result.type}:${entry.result.id}`;
+        const rawNorm = Math.max(0, Math.min(1, (entry.score - minSem) / semSpan));
+        const rankTerm = 1 / (1 + rank * 0.15);
+        const semScore = rawNorm * 0.85 + rankTerm * 0.15;
+        const current = fused.get(key);
+        if (!current) {
+            fused.set(key, { result: entry.result, lex: 0, sem: semScore });
+        } else if (semScore > current.sem) {
+            current.sem = semScore;
+        }
+    });
+
+    const output: RankedResult<T>[] = [];
+    for (const entry of fused.values()) {
+        const boost =
+            boostedProjectIds && entry.result.projectId && boostedProjectIds.has(entry.result.projectId)
+                ? projectBoost
+                : 0;
+        output.push({
+            result: entry.result,
+            score: alpha * entry.sem + (1 - alpha) * entry.lex + boost,
+        });
+    }
+    return output.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Drops weak tail distractors whose fused relevance drops sharply below rank #1,
+ * preventing 1B-3B models from weaving unrelated records into summaries.
+ */
+export function pruneByScoreGap<T extends RankedEntity>(
+    scoredItems: ReadonlyArray<RankedResult<T>>,
+    maxItems = 8,
+    minRatio = 0.52,
+): T[] {
+    if (!scoredItems.length) return [];
+    const topScore = scoredItems[0]!.score;
+    const kept: T[] = [scoredItems[0]!.result];
+    for (let i = 1; i < scoredItems.length && kept.length < maxItems; i += 1) {
+        const item = scoredItems[i]!;
+        if (item.score >= topScore * minRatio || (i === 1 && item.score >= topScore * 0.36)) {
+            kept.push(item.result);
+        }
+    }
+    return kept;
+}
+
 /** Reciprocal Rank Fusion keeps lexical and semantic ranks comparable without mixing raw score scales. */
 export function reciprocalRankFusion<T extends RankedEntity>(
     rankedLists: ReadonlyArray<readonly T[]>,
     rankConstant = 60,
+    weights?: readonly number[],
 ): RankedResult<T>[] {
     if (!Number.isInteger(rankConstant) || rankConstant < 1 || rankConstant > 1_000)
         throw new Error('Invalid reciprocal-rank constant.');
     const scores = new Map<string, { result: T; score: number }>();
-    for (const list of rankedLists) {
+    rankedLists.forEach((list, listIndex) => {
+        const weight = weights?.[listIndex] ?? 1;
+        if (weight <= 0) return;
         list.forEach((result, index) => {
             const key = `${result.type}:${result.id}`;
             const existing = scores.get(key);
             scores.set(key, {
                 result: existing?.result ?? result,
-                score: (existing?.score ?? 0) + 1 / (rankConstant + index + 1),
+                score: (existing?.score ?? 0) + weight / (rankConstant + index + 1),
             });
         });
-    }
+    });
     return [...scores.values()].sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Reorders top-k sources to mitigate the "Lost in the Middle" primacy/recency effect (Liu et al., 2023):
+ * highest-ranked items occupy the beginning and end of the prompt window.
+ */
+export function orderForLostInMiddle<T>(items: readonly T[]): T[] {
+    if (items.length <= 2) return [...items];
+    const head: T[] = [];
+    const tail: T[] = [];
+    items.forEach((item, index) => {
+        if (index % 2 === 0) head.push(item);
+        else tail.unshift(item);
+    });
+    return [...head, ...tail];
+}
+
+/**
+ * Caps repeated near-identical recurring notes/tasks (e.g. weekly sprint templates)
+ * so one repetitive template cannot crowd out distinct architectural notes or documents in top-k AI context.
+ */
+export function diversifyByTitleStem<T>(
+    items: readonly T[],
+    limit: number,
+    maxPerStem = 2,
+    getTitle: (item: T) => string = (item) => (item as { title: string }).title,
+): T[] {
+    const selected: T[] = [];
+    const overflow: T[] = [];
+    const stemCounts = new Map<string, number>();
+    for (const item of items) {
+        const stem = getTitle(item)
+            .replace(/^\s*\[[^\]]+\]\s*/g, '')
+            .replace(/\s*\([^)]*\)\s*$/g, '')
+            .replace(/^(?:Sprint Sync|Architecture Review|Release Readiness|On-Call Handoff):\s*/i, '')
+            .trim()
+            .toLowerCase();
+        const count = stemCounts.get(stem) ?? 0;
+        if (count < maxPerStem) {
+            stemCounts.set(stem, count + 1);
+            selected.push(item);
+            if (selected.length >= limit) return selected;
+        } else {
+            overflow.push(item);
+        }
+    }
+    for (const item of overflow) {
+        if (selected.length >= limit) break;
+        selected.push(item);
+    }
+    return selected;
 }
 
 /**
@@ -153,11 +453,13 @@ export function nearbyBucketValues(bucket: number, maxDistance = 2): number[] {
     if (!Number.isInteger(maxDistance) || maxDistance < 0 || maxDistance > 3)
         throw new Error('Bucket neighborhood distance must be between 0 and 3.');
     const result = [bucket];
-    for (let left = 0; left < 16; left += 1) {
-        result.push(bucket ^ (1 << left));
-        if (maxDistance >= 2) {
-            for (let right = left + 1; right < 16; right += 1)
-                result.push(bucket ^ (1 << left) ^ (1 << right));
+    if (maxDistance >= 1) {
+        for (let left = 0; left < 16; left += 1) {
+            result.push(bucket ^ (1 << left));
+            if (maxDistance >= 2) {
+                for (let right = left + 1; right < 16; right += 1)
+                    result.push(bucket ^ (1 << left) ^ (1 << right));
+            }
         }
     }
     if (maxDistance >= 3) {

@@ -6,6 +6,7 @@ import type {
     BackupCreationResult,
     OllamaStatus,
     SemanticIndexReport,
+    SemanticVectorStats,
     VaultStatus,
 } from '@shared/contracts';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -40,6 +41,10 @@ type Props = {
     onClearOfflineBackupDestination: () => Promise<void>;
     onCheckOllama: () => Promise<OllamaStatus>;
     onIndexSemantic: () => Promise<SemanticIndexReport>;
+    onSyncSemantic: () => Promise<{ syncedSources: number; syncedChunks: number }>;
+    onGetSemanticStats: () => Promise<SemanticVectorStats>;
+    onClearSemanticIndex: () => Promise<{ deletedChunks: number }>;
+    onClearSummaryCache: () => Promise<{ deletedSummaries: number }>;
 };
 
 const SETTINGS_CATEGORIES: Array<[SectionId, string, typeof SlidersHorizontal]> = [
@@ -174,6 +179,10 @@ export function SettingsPage(props: Props) {
                             onOllamaStatusChange={setOllamaStatus}
                             onCheckOllama={props.onCheckOllama}
                             onIndexSemantic={props.onIndexSemantic}
+                            onSyncSemantic={props.onSyncSemantic}
+                            onGetSemanticStats={props.onGetSemanticStats}
+                            onClearSemanticIndex={props.onClearSemanticIndex}
+                            onClearSummaryCache={props.onClearSummaryCache}
                             onUpdateSetting={updateSetting}
                             onSavingChange={setSaving}
                             onMessage={setMessage}

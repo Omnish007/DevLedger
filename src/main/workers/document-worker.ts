@@ -25,16 +25,23 @@ type Job = BackgroundJobRow;
 
 const workerId = `document:${process.pid}:${randomUUID()}`;
 
+function failExhaustedDocuments(errorMessage: string, timestamp = new Date().toISOString()): void {
+    db.prepare(
+        `UPDATE documents SET status = 'failed', extraction_error = ?, updated_at = ?
+    WHERE status IN ('queued', 'extracting') AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM background_jobs j WHERE j.target_type = 'document' AND j.target_id = documents.id AND j.kind = 'document.extract' AND j.status = 'failed')`,
+    ).run(errorMessage, timestamp);
+}
+
 function recoverInterruptedJobs(): void {
     const timestamp = new Date().toISOString();
     db.prepare(
         `UPDATE documents SET status = 'queued', extraction_error = 'Requeued after interrupted extraction.', updated_at = ?
     WHERE status = 'extracting' AND deleted_at IS NULL`,
     ).run(timestamp);
-    db.prepare(
-        `UPDATE documents SET status = 'failed', extraction_error = 'Maximum extraction attempts reached before the last application shutdown.', updated_at = ?
-    WHERE status = 'queued' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM background_jobs j WHERE j.target_type = 'document' AND j.target_id = documents.id AND j.kind = 'document.extract' AND j.status = 'failed')`,
-    ).run(timestamp);
+    failExhaustedDocuments(
+        'Maximum extraction attempts reached before the last application shutdown.',
+        timestamp,
+    );
 }
 
 function claimJob(): Job | null {
@@ -57,7 +64,12 @@ function claimJob(): Job | null {
     return job;
 }
 
-async function processJob(job: Job, dataDirectory: string): Promise<void> {
+async function processJob(
+    job: Job,
+    dataDirectory: string,
+    controller: AbortController,
+    isStopping: () => boolean,
+): Promise<void> {
     const document = db
         .prepare(
             'SELECT id, extension, object_relative_path, sha256, size_bytes FROM documents WHERE id = ? AND deleted_at IS NULL AND is_encrypted = 0',
@@ -70,7 +82,6 @@ async function processJob(job: Job, dataDirectory: string): Promise<void> {
         ).run(new Date().toISOString(), new Date().toISOString(), job.id, workerId);
         return;
     }
-    const controller = new AbortController();
     const heartbeat = setInterval(() => {
         try {
             if (isBackgroundJobCancellationRequested(db, job.id, workerId)) {
@@ -103,9 +114,21 @@ async function processJob(job: Job, dataDirectory: string): Promise<void> {
     } catch (error) {
         const timestamp = new Date().toISOString();
         const message = error instanceof Error ? error.message.slice(0, 2000) : 'Document extraction failed.';
-        const cancellation =
-            controller.signal.aborted || isBackgroundJobCancellationRequested(db, job.id, workerId);
-        if (cancellation) {
+        const userCancellation = isBackgroundJobCancellationRequested(db, job.id, workerId);
+        const shutdownInterruption = !userCancellation && isStopping() && controller.signal.aborted;
+        if (shutdownInterruption) {
+            db.transaction(() => {
+                db.prepare(
+                    `UPDATE documents SET status = 'queued', extraction_error = 'Requeued after interrupted extraction.', updated_at = ?
+                WHERE id = ? AND status = 'extracting' AND deleted_at IS NULL`,
+                ).run(timestamp, document.id);
+                db.prepare(
+                    `UPDATE background_jobs SET status = 'queued', started_at = NULL, worker_id = NULL,
+                heartbeat_at = NULL, error_message = 'Paused safely during application shutdown.', available_at = ?, updated_at = ?
+                WHERE id = ? AND status = 'running' AND worker_id = ?`,
+                ).run(timestamp, timestamp, job.id, workerId);
+            }).immediate();
+        } else if (userCancellation || controller.signal.aborted) {
             db.prepare(
                 `UPDATE documents SET status = 'needs_attention', extraction_error = ?, updated_at = ? WHERE id = ?`,
             ).run('Extraction cancelled.', timestamp, document.id);
@@ -134,23 +157,64 @@ async function processJob(job: Job, dataDirectory: string): Promise<void> {
 async function run(): Promise<void> {
     const dataDirectory = dirname(databasePath);
     recoverInterruptedJobs();
-    parentPort?.postMessage({ type: 'ready' });
     let stopping = false;
     let lastLeaseSweep = 0;
-    parentPort?.on('message', (message: unknown) => {
-        if (message === 'stop') stopping = true;
-    });
-    while (!stopping) {
-        if (Date.now() - lastLeaseSweep > 5_000) {
-            recoverStaleBackgroundJobs(db, 30_000);
-            lastLeaseSweep = Date.now();
+    let activeController: AbortController | null = null;
+    let wakeSleep: (() => void) | null = null;
+    const onMessage = (message: unknown) => {
+        if (message !== 'stop') return;
+        stopping = true;
+        activeController?.abort(new Error('Document worker stopping.'));
+        wakeSleep?.();
+        wakeSleep = null;
+    };
+    parentPort?.on('message', onMessage);
+    parentPort?.postMessage({ type: 'ready' });
+    try {
+        while (!stopping) {
+            if (Date.now() - lastLeaseSweep > 5_000) {
+                if (recoverStaleBackgroundJobs(db, 30_000) > 0) {
+                    const timestamp = new Date().toISOString();
+                    db.prepare(
+                        `UPDATE documents SET status = 'queued', extraction_error = 'Requeued after worker lease expired.', updated_at = ?
+                    WHERE status = 'extracting' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM background_jobs j WHERE j.target_type = 'document' AND j.target_id = documents.id AND j.kind = 'document.extract' AND j.status = 'queued')`,
+                    ).run(timestamp);
+                    failExhaustedDocuments(
+                        'Maximum extraction attempts reached after worker lease expired.',
+                        timestamp,
+                    );
+                }
+                lastLeaseSweep = Date.now();
+            }
+            const job = claimJob();
+            if (!job) {
+                await new Promise<void>((resolveWait) => {
+                    if (stopping) {
+                        resolveWait();
+                        return;
+                    }
+                    const done = () => {
+                        clearTimeout(timer);
+                        if (wakeSleep === done) wakeSleep = null;
+                        resolveWait();
+                    };
+                    wakeSleep = done;
+                    const timer = setTimeout(done, 1_000);
+                });
+                continue;
+            }
+            const controller = new AbortController();
+            activeController = controller;
+            if (stopping) controller.abort(new Error('Document worker stopping.'));
+            try {
+                await processJob(job, dataDirectory, controller, () => stopping);
+            } finally {
+                if (activeController === controller) activeController = null;
+            }
         }
-        const job = claimJob();
-        if (!job) {
-            await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
-            continue;
-        }
-        await processJob(job, dataDirectory);
+    } finally {
+        parentPort?.off('message', onMessage);
+        if (db.open) db.close();
     }
 }
 
@@ -159,7 +223,7 @@ void run().catch((error: unknown) => {
         type: 'fatal',
         message: error instanceof Error ? error.message : 'Document worker stopped unexpectedly.',
     });
-    db.close();
+    if (db.open) db.close();
     process.exitCode = 1;
 });
 

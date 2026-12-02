@@ -62,6 +62,7 @@ export async function createEncryptedBackup(
             throw new Error('The workspace database snapshot exceeds the backup size limit.');
         if (objectRootInfo) {
             for await (const absolute of iterateRegularFiles(objectRoot)) {
+                if (absolute.endsWith('.partial')) continue;
                 if (objectRecords.length + 2 >= MAX_BACKUP_ARCHIVE_ENTRIES)
                     throw new Error('The workspace contains too many files for a DevLedger backup.');
                 const rel = relative(dataDirectory, absolute).split(sep).join('/');
@@ -173,9 +174,10 @@ export async function createEncryptedBackup(
             };
             output.on('error', fail);
             archive.on('error', fail);
+            archive.on('warning', fail);
             compressedLimit.on('error', fail);
             cipher.on('error', fail);
-            output.on('finish', () => {
+            output.once('close', () => {
                 if (!settled) {
                     settled = true;
                     resolveDone();

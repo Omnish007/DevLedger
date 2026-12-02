@@ -46,7 +46,9 @@ export function listTaskBlockersPage(
     } = {},
 ): PageResult<TaskBlockerRecord> {
     const page = normalizePage(input);
-    const clauses: string[] = [];
+    const clauses: string[] = [
+        'EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_blockers.task_id AND t.deleted_at IS NULL)',
+    ];
     const params: unknown[] = [];
     if (!input.includeResolved) clauses.push('resolved_at IS NULL');
     if (input.taskId) {

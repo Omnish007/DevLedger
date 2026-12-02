@@ -91,17 +91,24 @@ async function extractXlsx(filePath: string, signal?: AbortSignal): Promise<stri
         const rows: string[] = [];
         for (const rowMatch of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
             const cells = new Map<number, string>();
-            for (const cellMatch of rowMatch[1]!.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
+            for (const cellMatch of rowMatch[1]!.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+                if (cellMatch[2] === undefined) continue;
                 const ref = /\br="([A-Z]+\d+)"/i.exec(cellMatch[1]!)?.[1] ?? 'A1';
                 const type = /\bt="([^"]+)"/.exec(cellMatch[1]!)?.[1] ?? '';
-                const value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(cellMatch[2]!)?.[1];
-                const inline = [...cellMatch[2]!.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)]
+                const value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(cellMatch[2])?.[1];
+                const inline = [...cellMatch[2].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)]
                     .map((m) => m[1]!)
                     .join('');
-                let cell = inline;
+                let cell = decodeXml(inline);
                 if (value !== undefined)
                     cell = type === 's' ? (shared[Number(value)] ?? '') : decodeXml(value);
-                cells.set(columnIndex(ref), cell);
+                const col = columnIndex(ref);
+                if (!Number.isSafeInteger(col) || col < 0 || col > 16_383) {
+                    throw new Error(
+                        `Spreadsheet cell reference ${ref} exceeds Excel's maximum column limit.`,
+                    );
+                }
+                cells.set(col, cell);
             }
             if (cells.size) {
                 const max = Math.max(...cells.keys());

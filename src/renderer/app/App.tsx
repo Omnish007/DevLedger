@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, useCallback } from 'react';
 import { toast } from 'sonner';
 import { AppShell } from '@/components/shared/AppShell';
 import { Sonner } from '@/components/ui/sonner';
@@ -19,6 +19,14 @@ export function App() {
         settings: session.settings,
         onNavigateTarget: (target) => session.navigateToTarget(target),
     });
+
+    const { notesFlushRef } = session;
+    const registerNotesFlush = useCallback(
+        (flush: (() => Promise<boolean>) | null) => {
+            notesFlushRef.current = flush;
+        },
+        [notesFlushRef],
+    );
 
     if (captureWindow) {
         return (
@@ -82,9 +90,7 @@ export function App() {
                     setVaultStatus={session.setVaultStatus}
                     setActiveTimer={session.setActiveTimer}
                     setSettings={session.setSettings}
-                    onRegisterNotesFlush={(flush) => {
-                        session.notesFlushRef.current = flush;
-                    }}
+                    onRegisterNotesFlush={registerNotesFlush}
                     onNavigateTarget={(target) => session.navigateToTarget(target)}
                     onRefreshAll={session.refreshAll}
                     onImportProject={session.importProject}

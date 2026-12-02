@@ -88,6 +88,7 @@ function autoLockVault(): void {
 
 async function initialize(): Promise<void> {
     await app.whenReady();
+    if (isShuttingDown) return;
     app.setAppUserModelId(APP_ID);
     const dockIcon = resolveAppIconPath();
     if (process.platform === 'darwin' && dockIcon && app.dock) app.dock.setIcon(dockIcon);
@@ -99,10 +100,18 @@ async function initialize(): Promise<void> {
         Boolean(process.env['DEVLEDGER_TEST_USER_DATA']);
     if (!hasCustomTestData) {
         const migration = await migrateLegacyUserDataDirectory(app.getPath('appData'), dataDirectory);
+        if (isShuttingDown) return;
         if (migration === 'migrated')
             console.info('[DevLedger] Existing workspace data was moved to the new application data folder.');
     }
     database = await initializeWorkspaceDatabase(dataDirectory);
+    if (isShuttingDown) {
+        if (database.open) {
+            database.close();
+            database = null;
+        }
+        return;
+    }
     const services = registerIpcHandlers({
         db: database,
         dataDirectory,
@@ -131,6 +140,10 @@ async function initialize(): Promise<void> {
     if (deviceUnlock === true) {
         try {
             const unlocked = await services.vaultDeviceKeyStore.unlock(services.vault);
+            if (isShuttingDown) {
+                services.vault.lock();
+                return;
+            }
             if (unlocked) console.info('[DevLedger] Vault unlocked using the OS credential store.');
             else
                 console.warn(
@@ -142,12 +155,14 @@ async function initialize(): Promise<void> {
                 error instanceof Error ? error.message : 'Unknown error',
             );
         }
+        if (isShuttingDown) return;
     }
     backgroundJobs.start();
     automaticBackups = new AutomaticBackupManager(database, dataDirectory);
     void automaticBackups
         .start({ schedule: false, deferInitial: true })
         .then((result) => {
+            if (isShuttingDown) return;
             backupJobScheduler?.setEnabled(result.enabled);
             if (result.enabled) {
                 backgroundJobs?.register('backup.snapshot', async (_payload, context) => {
@@ -215,6 +230,7 @@ if (hasSingleInstanceLock) {
 }
 
 app.on('before-quit', (event) => {
+    if (!hasSingleInstanceLock) return;
     if (shutdownRestoreCheckComplete) return;
     automaticBackups?.stop();
     if (backupInterval) clearInterval(backupInterval);

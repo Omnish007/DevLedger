@@ -51,12 +51,17 @@ export class WorkspaceSearchService extends WorkspaceDashboardService {
     }
 
     search(input: SearchInput): SearchResult[] {
+        return this.searchScored(input).map((entry) => entry.result);
+    }
+
+    searchScored(input: SearchInput): Array<{ result: SearchResult; score: number }> {
         const filters = parseSearchQuery(input.query);
         const plan = buildLexicalQueryPlan(filters.text);
         const types = new Set(input.types ?? ['project', 'note', 'task', 'document', 'contact']);
         if (filters.entityType) {
-            for (const type of [...types]) if (type !== filters.entityType) types.delete(type);
-            types.add(filters.entityType);
+            if (types.has(filters.entityType)) {
+                for (const type of [...types]) if (type !== filters.entityType) types.delete(type);
+            } else return [];
         }
         if (filters.status) {
             if (types.has('task')) {
@@ -142,6 +147,6 @@ export class WorkspaceSearchService extends WorkspaceDashboardService {
         return [...hits.values()]
             .sort((a, b) => b.score - a.score || b.result.updatedAt.localeCompare(a.result.updatedAt))
             .slice(0, limit)
-            .map((entry) => entry.result);
+            .map((entry) => ({ result: entry.result, score: entry.score }));
     }
 }

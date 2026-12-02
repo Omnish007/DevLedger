@@ -62,7 +62,7 @@ export function LinkConnectionsSection({
     const [showLinkForm, setShowLinkForm] = useState(false);
 
     async function addLink() {
-        if (!targetId) return;
+        if (busy || !targetId) return;
         onBusyChange(true);
         try {
             await window.devLedger.operations.createLink(
@@ -77,6 +77,19 @@ export function LinkConnectionsSection({
             await onRefresh();
         } catch (caught) {
             onError(friendlyError(caught, 'Link could not be created.'));
+        } finally {
+            onBusyChange(false);
+        }
+    }
+
+    async function removeLink(linkId: string) {
+        if (busy) return;
+        onBusyChange(true);
+        try {
+            await window.devLedger.operations.removeLink(linkId);
+            await onRefresh();
+        } catch (caught) {
+            onError(friendlyError(caught, 'Link could not be removed.'));
         } finally {
             onBusyChange(false);
         }
@@ -140,9 +153,8 @@ export function LinkConnectionsSection({
                                     variant="ghost"
                                     className="size-7 shrink-0 text-muted-foreground hover:text-danger"
                                     aria-label="Remove link"
-                                    onClick={() =>
-                                        void window.devLedger.operations.removeLink(link.id).then(onRefresh)
-                                    }
+                                    disabled={busy}
+                                    onClick={() => void removeLink(link.id)}
                                 >
                                     <Trash2 className="size-3.5" />
                                 </Button>

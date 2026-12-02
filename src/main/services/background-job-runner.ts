@@ -55,7 +55,13 @@ export class BackgroundJobRunner {
         this.stopping = false;
         // The single-instance lock guarantees no older process can still own these leases.
         // Advance the recovery cutoff so a fast app restart does not wait on the prior heartbeat age.
-        recoverStaleBackgroundJobs(this.db, 10_000, new Date(Date.now() + 10_000).toISOString());
+        const now = Date.now();
+        recoverStaleBackgroundJobs(
+            this.db,
+            10_000,
+            new Date(now + 10_000).toISOString(),
+            new Date(now).toISOString(),
+        );
         this.loop = this.runLoop().finally(() => {
             this.loop = null;
         });
@@ -115,14 +121,24 @@ export class BackgroundJobRunner {
 
     private async runLoop(): Promise<void> {
         while (!this.stopping) {
-            while (!this.stopping && this.active.size < this.concurrency) {
-                const row = claimNextBackgroundJob(this.db, this.workerId, [...this.handlers.keys()]);
-                if (!row) break;
-                const controller = new AbortController();
-                const promise = this.execute(row, controller).finally(() => this.active.delete(row.id));
-                this.active.set(row.id, { controller, promise });
+            let delayMs = this.active.size ? 100 : 500;
+            try {
+                while (!this.stopping && this.active.size < this.concurrency) {
+                    const row = claimNextBackgroundJob(this.db, this.workerId, [...this.handlers.keys()]);
+                    if (!row) break;
+                    const controller = new AbortController();
+                    const promise = this.execute(row, controller).finally(() => this.active.delete(row.id));
+                    this.active.set(row.id, { controller, promise });
+                }
+                delayMs = this.active.size ? 100 : 500;
+            } catch (error) {
+                console.error(
+                    '[DevLedger] Background job runner poll failed:',
+                    error instanceof Error ? error.message : error,
+                );
+                delayMs = 1_000;
             }
-            await new Promise((resolveWait) => setTimeout(resolveWait, this.active.size ? 100 : 500));
+            if (!this.stopping) await new Promise((resolveWait) => setTimeout(resolveWait, delayMs));
         }
         await Promise.allSettled([...this.active.values()].map((current) => current.promise));
     }
@@ -168,7 +184,7 @@ export class BackgroundJobRunner {
                 const timestamp = new Date().toISOString();
                 this.db
                     .prepare(
-                        `UPDATE background_jobs SET status = 'queued', started_at = NULL, worker_id = NULL,
+                        `UPDATE background_jobs SET status = 'queued', attempts = MAX(0, attempts - 1), started_at = NULL, worker_id = NULL,
           heartbeat_at = NULL, error_message = 'Paused safely during application shutdown.', available_at = ?, updated_at = ?
           WHERE id = ? AND status = 'running' AND worker_id = ?`,
                     )

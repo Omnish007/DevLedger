@@ -3,6 +3,7 @@ import type {
     BackupCreationResult,
     OllamaStatus,
     SemanticIndexReport,
+    SemanticVectorStats,
     VaultStatus,
 } from './ai-vault.ts';
 import type {
@@ -58,6 +59,7 @@ export interface DevLedgerApi {
     };
     projects: {
         listPage(input?: PageRequest): Promise<PageResult<ProjectRecord>>;
+        get(id: string): Promise<ProjectRecord | null>;
         getNames(ids: string[]): Promise<Record<string, string>>;
         create(input: ProjectInput): Promise<ProjectRecord>;
         update(
@@ -85,6 +87,7 @@ export interface DevLedgerApi {
     };
     tasks: {
         listPage(input?: PageRequest): Promise<PageResult<TaskRecord>>;
+        get(id: string): Promise<TaskRecord | null>;
         getTitles(ids: string[]): Promise<Record<string, string>>;
         relationSummaries(ids: string[]): Promise<Record<string, TaskRelationSummary>>;
         create(input: TaskInput): Promise<TaskRecord>;
@@ -112,6 +115,10 @@ export interface DevLedgerApi {
         status(): Promise<OllamaStatus>;
         summarize(query: string, projectId?: string | null): Promise<AiSummary>;
         indexSemanticKnowledge(): Promise<SemanticIndexReport>;
+        syncSemanticKnowledge(): Promise<{ syncedSources: number; syncedChunks: number }>;
+        getSemanticStats(): Promise<SemanticVectorStats>;
+        clearSemanticIndex(): Promise<{ deletedChunks: number }>;
+        clearSummaryCache(): Promise<{ deletedSummaries: number }>;
         hybridSearch(query: string, projectId?: string | null): Promise<SearchResult[]>;
     };
     capture: { save(input: NoteInput): Promise<NoteRecord>; open(): Promise<void> };

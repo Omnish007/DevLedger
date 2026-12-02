@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContactInput, ContactRecord, PageRequest, PageResult } from '../../../shared/contracts.js';
-import { normalizePage } from '../../../domain/pagination.ts';
+import { escapeLikeQuery, normalizePage } from '../../../domain/pagination.ts';
 import { safeFtsQuery } from '../../../domain/validation.ts';
 import { WorkspaceBase } from './base.ts';
 
@@ -10,10 +10,42 @@ export class WorkspaceContactsService extends WorkspaceBase {
     listContactsPage(input: PageRequest = {}): PageResult<ContactRecord> {
         const { limit, offset, query } = normalizePage(input);
         const projectId = input.projectId ?? null;
+        const normalizedQuery = query.trim().toLocaleLowerCase();
+        const likePattern = `%${escapeLikeQuery(normalizedQuery)}%`;
         const match = safeFtsQuery(query);
-        const where = `c.deleted_at IS NULL AND (? IS NULL OR EXISTS (SELECT 1 FROM project_contacts selected WHERE selected.contact_id = c.id AND selected.project_id = ?))
-      AND (? = '' OR c.id IN (SELECT contact_id FROM contact_search WHERE contact_search MATCH ?))`;
-        const params = [projectId, projectId, match, match] as const;
+        const likeClause =
+            "lower(c.name) LIKE ? ESCAPE '\\' OR lower(c.company) LIKE ? ESCAPE '\\' OR lower(c.role) LIKE ? ESCAPE '\\' OR lower(c.email) LIKE ? ESCAPE '\\' OR lower(c.phone) LIKE ? ESCAPE '\\' OR lower(c.notes) LIKE ? ESCAPE '\\' OR lower(c.custom_attributes_json) LIKE ? ESCAPE '\\'";
+        const queryClause =
+            normalizedQuery === ''
+                ? ''
+                : match
+                  ? ` AND (c.id IN (SELECT contact_id FROM contact_search WHERE contact_search MATCH ?) OR ${likeClause})`
+                  : ` AND (${likeClause})`;
+        const where = `c.deleted_at IS NULL AND (? IS NULL OR EXISTS (SELECT 1 FROM project_contacts selected WHERE selected.contact_id = c.id AND selected.project_id = ?))${queryClause}`;
+        const queryParams =
+            normalizedQuery === ''
+                ? []
+                : match
+                  ? [
+                        match,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                    ]
+                  : [
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                        likePattern,
+                    ];
+        const params = [projectId, projectId, ...queryParams] as const;
         const totalRow = this.db
             .prepare(`SELECT count(*) AS total FROM contacts c WHERE ${where}`)
             .get(...params) as { total: number };

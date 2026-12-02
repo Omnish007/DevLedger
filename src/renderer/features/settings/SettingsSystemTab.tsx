@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ActivityRecord, BackgroundJobRecord, PageResult } from '@shared/contracts';
 import { Badge } from '@/components/ui/badge';
@@ -15,6 +15,7 @@ const JOB_LABELS: Record<string, string> = {
     'project.export': 'Project export',
     'project.import': 'Project import',
     'semantic.index': 'Semantic index build',
+    'semantic.sync': 'Semantic vector sync',
     'ai.summarize': 'AI summary',
     'notifications.deliver': 'Reminder delivery',
 };
@@ -37,19 +38,24 @@ export function SettingsSystemTab() {
         hasMore: false,
     });
     const [busy, setBusy] = useState(false);
+    const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
     const [notice, setNotice] = useState('');
     const [error, setError] = useState('');
+    const refreshRequestRef = useRef(0);
 
     const refresh = useCallback(async () => {
+        const requestId = ++refreshRequestRef.current;
         try {
             const [activity, jobs] = await Promise.all([
                 window.devLedger.operations.listActivityPage({ limit: 30, offset: activityOffset }),
                 window.devLedger.operations.listJobsPage({ limit: 25, offset: jobsOffset }),
             ]);
+            if (requestId !== refreshRequestRef.current) return;
             setActivityPage(activity);
             setJobsPage(jobs);
             setError('');
         } catch (caught) {
+            if (requestId !== refreshRequestRef.current) return;
             setError(friendlyError(caught, 'Workspace diagnostics could not be loaded.'));
         }
     }, [activityOffset, jobsOffset]);
@@ -59,8 +65,25 @@ export function SettingsSystemTab() {
         const timer = window.setInterval(() => {
             void refresh();
         }, 3000);
-        return () => window.clearInterval(timer);
+        return () => {
+            refreshRequestRef.current += 1;
+            window.clearInterval(timer);
+        };
     }, [refresh]);
+
+    async function cancelJob(jobId: string) {
+        if (busy || cancellingJobId) return;
+        setCancellingJobId(jobId);
+        setError('');
+        try {
+            await window.devLedger.operations.cancelJob(jobId);
+            await refresh();
+        } catch (caught) {
+            setError(friendlyError(caught, 'Background job could not be cancelled.'));
+        } finally {
+            setCancellingJobId(null);
+        }
+    }
 
     async function enqueue(kind: 'search.rebuild' | 'storage.audit' | 'maintenance.optimize') {
         setBusy(true);
@@ -196,11 +219,8 @@ export function SettingsSystemTab() {
                                                 size="sm"
                                                 variant="ghost"
                                                 className="h-7 px-2 text-xs"
-                                                onClick={() =>
-                                                    void window.devLedger.operations
-                                                        .cancelJob(job.id)
-                                                        .then(refresh)
-                                                }
+                                                disabled={busy || cancellingJobId === job.id}
+                                                onClick={() => void cancelJob(job.id)}
                                             >
                                                 Cancel
                                             </Button>

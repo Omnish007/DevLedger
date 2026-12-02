@@ -13,26 +13,30 @@ export class DatabaseHealthError extends Error {
 export function openDatabase(databasePath: string): Database.Database {
     mkdirSync(dirname(databasePath), { recursive: true });
     const db = new Database(databasePath, { timeout: 5_000, fileMustExist: false });
-    db.pragma('foreign_keys = ON');
-    db.pragma('busy_timeout = 5000');
-    db.pragma('journal_mode = WAL');
-    db.pragma('synchronous = FULL');
-    db.pragma('secure_delete = ON');
-    db.pragma('temp_store = MEMORY');
-
     try {
-        db.exec('CREATE VIRTUAL TABLE temp.fts5_probe USING fts5(value)');
-        db.exec('DROP TABLE temp.fts5_probe');
-    } catch (error) {
-        db.close();
-        throw new DatabaseHealthError(
-            'This SQLite build does not provide FTS5. The application cannot safely enable search.',
-            { cause: error },
-        );
-    }
+        db.pragma('foreign_keys = ON');
+        db.pragma('busy_timeout = 5000');
+        db.pragma('journal_mode = WAL');
+        db.pragma('synchronous = FULL');
+        db.pragma('secure_delete = ON');
+        db.pragma('temp_store = MEMORY');
 
-    applyMigrations(db);
-    return db;
+        try {
+            db.exec('CREATE VIRTUAL TABLE temp.fts5_probe USING fts5(value)');
+            db.exec('DROP TABLE temp.fts5_probe');
+        } catch (error) {
+            throw new DatabaseHealthError(
+                'This SQLite build does not provide FTS5. The application cannot safely enable search.',
+                { cause: error },
+            );
+        }
+
+        applyMigrations(db);
+        return db;
+    } catch (error) {
+        if (db.open) db.close();
+        throw error;
+    }
 }
 
 function applyMigrations(db: Database.Database): void {

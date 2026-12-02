@@ -152,3 +152,13 @@ export const SEARCH_MIGRATIONS = [
     `,
     },
 ];
+
+export const VECTOR_BLOB_MIGRATIONS = [
+    {
+        version: 20,
+        sql: `
+      ALTER TABLE semantic_chunks ADD COLUMN vector_blob BLOB;
+      ALTER TABLE semantic_chunks ADD COLUMN vector_norm REAL;
+    `,
+    },
+];

@@ -34,6 +34,7 @@ export function ReminderConnectionsSection({
 
     async function addReminder(event: React.FormEvent) {
         event.preventDefault();
+        if (busy) return;
         onBusyChange(true);
         try {
             const instant = resolveSmartDateInstant(reminderWhen);
@@ -48,6 +49,28 @@ export function ReminderConnectionsSection({
             await onRefresh();
         } catch (caught) {
             onError(friendlyError(caught, 'Reminder could not be scheduled.'));
+        } finally {
+            onBusyChange(false);
+        }
+    }
+
+    async function handleReminderAction(id: string, action: 'snooze' | 'dismiss') {
+        if (busy) return;
+        onBusyChange(true);
+        try {
+            await (action === 'snooze'
+                ? window.devLedger.operations.updateReminder(id, 'snooze', undefined, 60)
+                : window.devLedger.operations.updateReminder(id, 'dismiss'));
+            await onRefresh();
+        } catch (caught) {
+            onError(
+                friendlyError(
+                    caught,
+                    action === 'snooze'
+                        ? 'Reminder could not be snoozed.'
+                        : 'Reminder could not be dismissed.',
+                ),
+            );
         } finally {
             onBusyChange(false);
         }
@@ -110,11 +133,8 @@ export function ReminderConnectionsSection({
                                 size="sm"
                                 variant="ghost"
                                 className="h-6 px-2 text-xs"
-                                onClick={() =>
-                                    void window.devLedger.operations
-                                        .updateReminder(item.id, 'snooze', undefined, 60)
-                                        .then(onRefresh)
-                                }
+                                disabled={busy}
+                                onClick={() => void handleReminderAction(item.id, 'snooze')}
                             >
                                 Snooze
                             </Button>
@@ -123,11 +143,8 @@ export function ReminderConnectionsSection({
                                 size="sm"
                                 variant="ghost"
                                 className="h-6 px-2 text-xs text-muted-foreground"
-                                onClick={() =>
-                                    void window.devLedger.operations
-                                        .updateReminder(item.id, 'dismiss')
-                                        .then(onRefresh)
-                                }
+                                disabled={busy}
+                                onClick={() => void handleReminderAction(item.id, 'dismiss')}
                             >
                                 Dismiss
                             </Button>

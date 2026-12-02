@@ -135,6 +135,7 @@ export function TasksPage({
     const [pageOffset, setPageOffset] = useState(0);
     const [pageLoading, setPageLoading] = useState(true);
     const pageRequest = useRef(0);
+    const editSeqRef = useRef(0);
 
     const { recoveryEndAt, setRecoveryEndAt, elapsedHours, crossedLocalDay, elapsedLabel, timerTitle } =
         useTaskTimerClock(activeTimer, pageTasks);
@@ -211,9 +212,18 @@ export function TasksPage({
         }
         let active = true;
         void window.devLedger.tasks
-            .listPage({ limit: 200, offset: 0, includeCompleted: true })
-            .then((page) => {
-                if (active) setInspectedFallback(page.items.find((t) => t.id === inspectedTaskId) ?? null);
+            .get(inspectedTaskId)
+            .then((found) => {
+                if (!active) return;
+                setInspectedFallback(found ?? null);
+                if (found) {
+                    void window.devLedger.projects
+                        .getNames([found.projectId])
+                        .then((names) => {
+                            if (active) setProjectNames((c) => ({ ...c, ...names }));
+                        })
+                        .catch(() => undefined);
+                }
             })
             .catch(() => undefined);
         return () => {
@@ -237,6 +247,7 @@ export function TasksPage({
     }
 
     function beginEdit(task: TaskRecord) {
+        editSeqRef.current += 1;
         setEditingTask(task);
         editTaskForm.reset({
             title: task.title,
@@ -252,11 +263,13 @@ export function TasksPage({
 
     const saveEdit = editTaskForm.handleSubmit(async (values) => {
         if (!editingTask) return;
+        const targetId = editingTask.id;
+        const editSeq = ++editSeqRef.current;
         setError('');
         editTaskForm.clearErrors('root');
-        setBusyId(editingTask.id);
+        setBusyId(targetId);
         try {
-            await onUpdate(editingTask.id, {
+            await onUpdate(targetId, {
                 title: values.title.trim(),
                 description: values.description,
                 parentId: values.parentId || null,
@@ -266,14 +279,18 @@ export function TasksPage({
                 status: values.status,
             });
             await loadPage();
-            setEditingTask(null);
+            if (editSeq === editSeqRef.current) {
+                setEditingTask((current) => (current?.id === targetId ? null : current));
+            }
         } catch (caught) {
-            editTaskForm.setError('root', {
-                type: 'server',
-                message: friendlyError(caught, 'Task could not be saved.'),
-            });
+            if (editSeq === editSeqRef.current) {
+                editTaskForm.setError('root', {
+                    type: 'server',
+                    message: friendlyError(caught, 'Task could not be saved.'),
+                });
+            }
         } finally {
-            setBusyId(null);
+            setBusyId((current) => (current === targetId ? null : current));
         }
     });
 
@@ -343,13 +360,21 @@ export function TasksPage({
             }))
         )
             return;
-        await run(activeTimer.taskId, () =>
-            onResolveTimerRecovery(
-                activeTimer.taskId,
-                action,
-                action === 'stop' ? new Date(recoveryEndAt).toISOString() : undefined,
-            ),
-        );
+        let endedAt: string | undefined;
+        if (action === 'stop') {
+            const parsedEndMs = Date.parse(recoveryEndAt);
+            const startedAtMs = Date.parse(activeTimer.startedAt);
+            if (!Number.isFinite(parsedEndMs)) {
+                setError('Please enter a valid timer end time.');
+                return;
+            }
+            const sameMinute = Math.floor(parsedEndMs / 60_000) === Math.floor(startedAtMs / 60_000);
+            const resolvedEndMs = sameMinute
+                ? Math.min(Date.now(), Math.max(startedAtMs, parsedEndMs))
+                : parsedEndMs;
+            endedAt = new Date(resolvedEndMs).toISOString();
+        }
+        await run(activeTimer.taskId, () => onResolveTimerRecovery(activeTimer.taskId, action, endedAt));
     }
 
     async function stopActiveTimer(taskId: string) {
@@ -588,7 +613,11 @@ export function TasksPage({
                 busy={busyId === editingTask?.id}
                 error={error}
                 selectedParentLabel={pageTasks.find((i) => i.id === editParentId)?.title}
-                onClose={() => setEditingTask(null)}
+                onClose={() => {
+                    if (busyId === editingTask?.id) return;
+                    editSeqRef.current += 1;
+                    setEditingTask(null);
+                }}
                 onSave={saveEdit}
             />
         </div>

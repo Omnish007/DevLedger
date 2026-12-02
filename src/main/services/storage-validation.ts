@@ -65,12 +65,37 @@ export function parseEncryptedDocumentMetadata(
     expectedBytes: number,
 ): EncryptedDocumentMetadata {
     if (!rawMeta) throw new Error('Protected document encryption metadata is missing.');
-    const meta = JSON.parse(String(rawMeta)) as EncryptedDocumentMetadata;
+    const parsed = JSON.parse(String(rawMeta)) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        throw new Error('This protected document uses unsupported or inconsistent encryption metadata.');
+    const meta = parsed as EncryptedDocumentMetadata;
     if (
         meta.version !== 2 ||
         meta.algorithm !== 'aes-256-gcm' ||
         meta.plaintextSha256 !== expectedSha256 ||
-        meta.plaintextBytes !== expectedBytes
+        meta.plaintextBytes !== expectedBytes ||
+        typeof meta.nonce !== 'string' ||
+        typeof meta.tag !== 'string' ||
+        !meta.wrappedKey ||
+        typeof meta.wrappedKey !== 'object' ||
+        Array.isArray(meta.wrappedKey) ||
+        typeof meta.wrappedKey.nonce !== 'string' ||
+        typeof meta.wrappedKey.tag !== 'string' ||
+        typeof meta.wrappedKey.ciphertext !== 'string'
+    ) {
+        throw new Error('This protected document uses unsupported or inconsistent encryption metadata.');
+    }
+    const nonce = Buffer.from(meta.nonce, 'base64');
+    const tag = Buffer.from(meta.tag, 'base64');
+    const wrappedNonce = Buffer.from(meta.wrappedKey.nonce, 'base64');
+    const wrappedTag = Buffer.from(meta.wrappedKey.tag, 'base64');
+    const wrappedCiphertext = Buffer.from(meta.wrappedKey.ciphertext, 'base64');
+    if (
+        nonce.length !== 12 ||
+        tag.length !== 16 ||
+        wrappedNonce.length !== 12 ||
+        wrappedTag.length !== 16 ||
+        wrappedCiphertext.length !== 32
     ) {
         throw new Error('This protected document uses unsupported or inconsistent encryption metadata.');
     }

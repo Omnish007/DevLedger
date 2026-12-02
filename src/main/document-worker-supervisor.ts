@@ -18,10 +18,35 @@ export class DocumentWorkerSupervisor {
         this.restartTimer = null;
         const worker = this.worker;
         this.worker = null;
-        if (worker) {
-            worker.postMessage('stop');
-            await worker.terminate().catch(() => undefined);
-        }
+        if (!worker) return;
+
+        await new Promise<void>((resolveStop) => {
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(forceTerminateTimer);
+                worker.off('exit', onExit);
+                resolveStop();
+            };
+            const onExit = () => finish();
+            const forceTerminateTimer = setTimeout(() => {
+                void worker
+                    .terminate()
+                    .catch(() => undefined)
+                    .finally(finish);
+            }, 2_000);
+            forceTerminateTimer.unref();
+            worker.once('exit', onExit);
+            try {
+                worker.postMessage('stop');
+            } catch {
+                void worker
+                    .terminate()
+                    .catch(() => undefined)
+                    .finally(finish);
+            }
+        });
     }
 
     private startWorker(databasePath: string): void {

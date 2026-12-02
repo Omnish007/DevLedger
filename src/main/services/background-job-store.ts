@@ -210,22 +210,40 @@ export function cancelBackgroundJob(
     jobId: string,
     at = timestamp(),
 ): 'cancelled' | 'requested' | 'not-cancellable' {
-    const row = db.prepare('SELECT status FROM background_jobs WHERE id = ?').get(jobId) as
-        { status: string } | undefined;
-    if (!row) throw new Error('Background job not found.');
-    if (row.status === 'queued') {
-        db.prepare(
-            `UPDATE background_jobs SET status = 'cancelled', cancel_requested_at = ?, error_message = 'Cancelled by user.', completed_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`,
-        ).run(at, at, at, jobId);
-        return 'cancelled';
-    }
-    if (row.status === 'running') {
-        db.prepare(
-            `UPDATE background_jobs SET cancel_requested_at = ?, updated_at = ? WHERE id = ? AND status = 'running'`,
-        ).run(at, at, jobId);
-        return 'requested';
-    }
-    return 'not-cancellable';
+    const cancel = db.transaction((): 'cancelled' | 'requested' | 'not-cancellable' => {
+        const row = db.prepare('SELECT status FROM background_jobs WHERE id = ?').get(jobId) as
+            { status: string } | undefined;
+        if (!row) throw new Error('Background job not found.');
+        if (row.status === 'queued') {
+            const result = db
+                .prepare(
+                    `UPDATE background_jobs SET status = 'cancelled', cancel_requested_at = ?, error_message = 'Cancelled by user.', completed_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`,
+                )
+                .run(at, at, at, jobId);
+            if (result.changes === 1) return 'cancelled';
+        }
+        if (row.status === 'running') {
+            const result = db
+                .prepare(
+                    `UPDATE background_jobs SET cancel_requested_at = ?, updated_at = ? WHERE id = ? AND status = 'running'`,
+                )
+                .run(at, at, jobId);
+            if (result.changes === 1) return 'requested';
+        }
+        const current = db.prepare('SELECT status FROM background_jobs WHERE id = ?').get(jobId) as
+            { status: string } | undefined;
+        if (!current) throw new Error('Background job not found.');
+        if (current.status === 'running') {
+            const result = db
+                .prepare(
+                    `UPDATE background_jobs SET cancel_requested_at = ?, updated_at = ? WHERE id = ? AND status = 'running'`,
+                )
+                .run(at, at, jobId);
+            if (result.changes === 1) return 'requested';
+        }
+        return 'not-cancellable';
+    });
+    return cancel.immediate();
 }
 
 export function completeCancellation(
@@ -278,12 +296,11 @@ export function recoverStaleBackgroundJobs(
     db: SqliteDatabaseLike,
     leaseTimeoutMs = 90_000,
     at = timestamp(),
+    availableAt = at,
 ): number {
     if (!Number.isInteger(leaseTimeoutMs) || leaseTimeoutMs < 10_000)
         throw new Error('Worker lease timeout must be at least 10 seconds.');
     const cutoff = new Date(Date.parse(at) - leaseTimeoutMs).toISOString();
-    // Use the caller's recovery instant for deterministic leases and immediate restart claims.
-    const recoveredAt = at;
     const recover = db.transaction(() => {
         const result = db
             .prepare(
@@ -295,7 +312,7 @@ export function recoverStaleBackgroundJobs(
           updated_at = ?
       WHERE status = 'running' AND (heartbeat_at IS NULL OR heartbeat_at < ?)`,
             )
-            .run(recoveredAt, recoveredAt, recoveredAt, cutoff);
+            .run(availableAt, availableAt, availableAt, cutoff);
         return result.changes;
     });
     return recover.immediate();

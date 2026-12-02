@@ -21,7 +21,10 @@ import { SmartDateChipView, type SmartDateNodeOptions } from './SmartDateChipVie
 import {
     attachSyncedReminderId,
     computeReminderDueIso,
+    createReminderSyncToken,
     extractReminderContextText,
+    isPendingReminderSyncClaimed,
+    registerPendingReminderSync,
     schedulePendingDatePicker,
 } from './smart-date-ui-helpers';
 
@@ -36,7 +39,11 @@ export function createNoteExtensions(
         inline: true,
         atom: true,
         addOptions() {
-            return { onReminderSync: dateOptions.onReminderSync };
+            return {
+                getNoteId: dateOptions.getNoteId,
+                onReminderSync: dateOptions.onReminderSync,
+                onReminderError: dateOptions.onReminderError,
+            };
         },
         addAttributes() {
             return {
@@ -72,6 +79,11 @@ export function createNoteExtensions(
                 reminderId: {
                     default: null,
                     parseHTML: (element: HTMLElement) => element.getAttribute('data-reminder-id') || null,
+                },
+                syncToken: {
+                    default: null,
+                    parseHTML: () => null,
+                    renderHTML: () => ({}),
                 },
             };
         },
@@ -110,7 +122,24 @@ export function createNoteExtensions(
         addNodeView() {
             return ReactNodeViewRenderer(SmartDateChipView, { as: 'span' });
         },
-        markdownTokenName: 'link',
+        markdownTokenName: 'smartDateLink',
+        markdownTokenizer: {
+            name: 'smartDateLink',
+            level: 'inline',
+            start: (src) => src.indexOf('['),
+            tokenize(src) {
+                const match = /^\[((?:\\.|[^\]\r\n])+)\]\(((?:devledger|northstar)-date:[^)\r\n]+)\)/.exec(
+                    src,
+                );
+                if (!match) return undefined;
+                return {
+                    type: 'smartDateLink',
+                    raw: match[0],
+                    text: match[1]!.replace(/\\([\\\]])/g, '$1'),
+                    href: match[2]!,
+                };
+            },
+        },
         parseMarkdown(token) {
             const fields = token as unknown as Record<string, unknown>;
             const reference = parseSmartDateMarkdownLink(
@@ -136,9 +165,51 @@ export function createNoteExtensions(
     });
 
     const mention = Mention.extend({
-        markdownTokenName: 'link',
+        addAttributes() {
+            return {
+                ...this.parent?.(),
+                id: {
+                    default: null,
+                    parseHTML: (element: HTMLElement) =>
+                        element.getAttribute('data-id') ?? element.getAttribute('data-contact-id'),
+                    renderHTML: (attributes: Record<string, unknown>) =>
+                        attributes['id'] ? { 'data-id': String(attributes['id']) } : {},
+                },
+                label: {
+                    default: null,
+                    parseHTML: (element: HTMLElement) => {
+                        const explicit = element.getAttribute('data-label');
+                        if (explicit) return explicit;
+                        const text = element.textContent?.trim() ?? '';
+                        return text.replace(/^@/, '') || null;
+                    },
+                    renderHTML: (attributes: Record<string, unknown>) =>
+                        attributes['label'] ? { 'data-label': String(attributes['label']) } : {},
+                },
+            };
+        },
         parseHTML() {
-            return [{ tag: 'a[data-type="mention"][data-contact-id]' }];
+            return [
+                { tag: 'a[data-type="mention"][data-contact-id]', priority: 60 },
+                { tag: 'span[data-type="mention"]' },
+            ];
+        },
+        markdownTokenName: 'contactMentionLink',
+        markdownTokenizer: {
+            name: 'contactMentionLink',
+            level: 'inline',
+            start: (src) => src.indexOf('[@'),
+            tokenize(src) {
+                const match =
+                    /^\[@((?:\\.|[^\]\r\n])+)\]\(((?:devledger|northstar)-contact:[^)\r\n]+)\)/.exec(src);
+                if (!match) return undefined;
+                return {
+                    type: 'contactMentionLink',
+                    raw: match[0],
+                    text: `@${match[1]!.replace(/\\([\\\]])/g, '$1')}`,
+                    href: match[2]!,
+                };
+            },
         },
         parseMarkdown(token) {
             const fields = token as unknown as Record<string, unknown>;
@@ -185,11 +256,17 @@ export function createNoteExtensions(
                 const item = props as unknown as AtSuggestionItem;
                 if (item.kind === 'date') {
                     if (item.openPicker) schedulePendingDatePicker(item.attrs);
+                    const originNoteId = dateOptions.getNoteId?.() ?? null;
+                    const syncToken =
+                        item.attrs.isReminder && dateOptions.onReminderSync
+                            ? createReminderSyncToken()
+                            : null;
+                    const insertedAttrs = syncToken ? { ...item.attrs, syncToken } : item.attrs;
                     editor
                         .chain()
                         .focus()
                         .insertContentAt(range, [
-                            { type: 'smartDate', attrs: item.attrs },
+                            { type: 'smartDate', attrs: insertedAttrs },
                             { type: 'text', text: ' ' },
                         ])
                         .run();
@@ -197,11 +274,20 @@ export function createNoteExtensions(
                         const dueIso =
                             item.attrs.isoUtc ?? computeReminderDueIso(item.attrs.date, item.attrs.time);
                         const contextText = extractReminderContextText(editor, range.from);
-                        void dateOptions
-                            .onReminderSync(item.attrs, dueIso, contextText)
-                            .then((id) =>
-                                attachSyncedReminderId(editor, item.attrs.date, id, item.attrs.time),
-                            )
+                        const syncPromise = dateOptions.onReminderSync(item.attrs, dueIso, contextText);
+                        if (syncToken) registerPendingReminderSync(syncToken, syncPromise);
+                        void syncPromise
+                            .then((id) => {
+                                if (dateOptions.getNoteId && dateOptions.getNoteId() !== originNoteId) return;
+                                if (syncToken && isPendingReminderSyncClaimed(syncToken)) return;
+                                attachSyncedReminderId(
+                                    editor,
+                                    item.attrs.date,
+                                    id,
+                                    item.attrs.time,
+                                    syncToken,
+                                );
+                            })
                             .catch((caught) => dateOptions.onReminderError?.(caught));
                     }
                     return;

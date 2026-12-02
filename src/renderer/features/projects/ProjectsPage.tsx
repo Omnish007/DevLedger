@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { FolderKanban, Plus, Upload } from 'lucide-react';
@@ -59,6 +59,9 @@ export function ProjectsPage({
     const [saving, setSaving] = useState(false);
     const [showArchived, setShowArchived] = useState(false);
     const [offset, setOffset] = useState(0);
+    const onConsumeFocusRef = useRef(onConsumeFocus);
+    onConsumeFocusRef.current = onConsumeFocus;
+    const focusRequestRef = useRef(0);
 
     const fetchProjects = useCallback(
         (requestedOffset: number) =>
@@ -86,21 +89,48 @@ export function ProjectsPage({
     });
 
     useEffect(() => {
-        if (!focusId || !pageRows.length) return;
+        if (!focusId || loading || pageLoading) return;
         const match = pageRows.find((item) => item.id === focusId);
         if (match) {
             setSelectedProject(match);
-            onConsumeFocus?.();
+            onConsumeFocusRef.current?.();
+            return;
         }
-    }, [focusId, pageRows, onConsumeFocus]);
+        const requestId = ++focusRequestRef.current;
+        let active = true;
+        void window.devLedger.projects
+            .get(focusId)
+            .then((project) => {
+                if (!active || requestId !== focusRequestRef.current) return;
+                if (project) setSelectedProject(project);
+                onConsumeFocusRef.current?.();
+            })
+            .catch(() => {
+                if (active && requestId === focusRequestRef.current) onConsumeFocusRef.current?.();
+            });
+        return () => {
+            active = false;
+        };
+    }, [focusId, loading, pageLoading, pageRows]);
 
-    async function runPageAction(action: () => Promise<unknown>, fallback: string) {
+    async function runPageAction(
+        action: () => Promise<unknown>,
+        fallback: string,
+        nextOffset = offset,
+    ): Promise<boolean> {
         setPageError('');
         try {
             await action();
-            await loadPage();
+            if (nextOffset !== offset) setOffset(nextOffset);
+            const page = await loadPage(nextOffset);
+            if (page && page.items.length === 0 && page.total > 0 && nextOffset > 0) {
+                const clamped = Math.max(0, Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE);
+                setOffset(clamped);
+            }
+            return true;
         } catch (cause) {
             setPageError(friendlyError(cause, fallback));
+            return false;
         }
     }
 
@@ -121,8 +151,8 @@ export function ProjectsPage({
         try {
             if (editing) await onUpdate(editing.id, values);
             else {
-                setOffset(0);
                 await onCreate(values);
+                setOffset(0);
             }
             resetForm();
             setOpen(false);
@@ -219,9 +249,21 @@ export function ProjectsPage({
                             onExport={(id) =>
                                 void runPageAction(() => onExport(id), 'Project could not be exported.')
                             }
-                            onArchive={(id) =>
-                                void runPageAction(() => onArchive(id), 'Project could not be archived.')
-                            }
+                            onArchive={(id) => {
+                                const archivingSoleOnLaterPage =
+                                    !showArchived &&
+                                    offset > 0 &&
+                                    pageRows.length <= 1 &&
+                                    pageRows.some((item) => item.id === id);
+                                const nextOffset = archivingSoleOnLaterPage
+                                    ? Math.max(0, offset - PAGE_SIZE)
+                                    : offset;
+                                void runPageAction(
+                                    () => onArchive(id),
+                                    'Project could not be archived.',
+                                    nextOffset,
+                                );
+                            }}
                             onRestore={(id) =>
                                 void runPageAction(() => onRestore(id), 'Project could not be restored.')
                             }
@@ -267,8 +309,19 @@ export function ProjectsPage({
                 project={selectedProject}
                 onClose={() => setSelectedProject(null)}
                 onStatusChange={async (id, status) => {
-                    await runPageAction(() => onUpdate(id, { status }), 'Status update failed.');
-                    setSelectedProject((c) => (c && c.id === id ? { ...c, status } : c));
+                    const archivingSoleOnLaterPage =
+                        status === 'archived' &&
+                        !showArchived &&
+                        offset > 0 &&
+                        pageRows.length <= 1 &&
+                        pageRows.some((item) => item.id === id);
+                    const nextOffset = archivingSoleOnLaterPage ? Math.max(0, offset - PAGE_SIZE) : offset;
+                    const ok = await runPageAction(
+                        () => onUpdate(id, { status }),
+                        'Status update failed.',
+                        nextOffset,
+                    );
+                    if (ok) setSelectedProject((c) => (c && c.id === id ? { ...c, status } : c));
                 }}
                 onNavigate={onNavigateTarget}
             />

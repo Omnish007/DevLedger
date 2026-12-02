@@ -117,7 +117,19 @@ export function TaskDependencySection({
                                                 size="sm"
                                                 variant="ghost"
                                                 className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                                                onClick={() => void group.onRemoveDep(id).then(onRefreshBoth)}
+                                                onClick={() =>
+                                                    void group
+                                                        .onRemoveDep(id)
+                                                        .then(onRefreshBoth)
+                                                        .catch((e) =>
+                                                            onError(
+                                                                friendlyError(
+                                                                    e,
+                                                                    'Could not remove dependency.',
+                                                                ),
+                                                            ),
+                                                        )
+                                                }
                                             >
                                                 Remove
                                             </Button>

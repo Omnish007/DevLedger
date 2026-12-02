@@ -10,7 +10,12 @@ import {
 } from '../../domain/automatic-backup-credential.js';
 import { readAppSettingJson, writeAppSetting } from './app-settings-store.ts';
 import { BackupService } from './backup.js';
-import { listExternalSnapshots, mirrorEncryptedBackup } from './external-backup.js';
+import {
+    listExternalSnapshots,
+    mirrorEncryptedBackup,
+    validateDistinctExternalBackupDirectory,
+    validateExternalBackupDirectory,
+} from './external-backup.js';
 import { NotificationInboxService, backupNotificationKey } from './notification-inbox.js';
 
 const INTERVAL_MS = 30 * 60 * 1000;
@@ -242,6 +247,15 @@ export class AutomaticBackupManager {
                 if (!otherDirectory)
                     throw new Error('The first external backup destination is no longer configured.');
             }
+            const destination = otherDirectory
+                ? await validateDistinctExternalBackupDirectory(directory, this.dataDirectory, otherDirectory)
+                : await validateExternalBackupDirectory(directory, this.dataDirectory);
+            this.saveSetting(sameVolumeKey, destination.sameVolume);
+            if (destination.sameVolume) {
+                throw new Error(
+                    'The configured backup path is currently on the same physical volume as DevLedger data. Mount the intended drive; no same-volume copy was retained.',
+                );
+            }
             const mirrored = await mirrorEncryptedBackup(
                 sourcePath,
                 directory,
@@ -249,6 +263,7 @@ export class AutomaticBackupManager {
                 otherDirectory,
             );
             if (mirrored.sameVolume) {
+                this.saveSetting(sameVolumeKey, true);
                 await rm(mirrored.destinationPath, { force: true });
                 throw new Error(
                     'The configured backup path is currently on the same physical volume as DevLedger data. Mount the intended drive; no same-volume copy was retained.',
@@ -259,8 +274,10 @@ export class AutomaticBackupManager {
             this.saveSetting(sameVolumeKey, mirrored.sameVolume);
             const snapshots = await listExternalSnapshots(mirrored.directory);
             const retained = selectRetainedSnapshots(snapshots);
-            for (const snapshot of snapshots)
-                if (!retained.has(snapshot.path)) await rm(snapshot.path, { force: true });
+            for (const snapshot of snapshots) {
+                if (snapshot.path !== mirrored.destinationPath && !retained.has(snapshot.path))
+                    await rm(snapshot.path, { force: true });
+            }
         } catch (error) {
             const message =
                 error instanceof Error ? error.message.slice(0, 1000) : 'Backup destination copy failed.';

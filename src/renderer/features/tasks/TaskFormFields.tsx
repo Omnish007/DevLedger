@@ -189,7 +189,7 @@ export function TaskFormDialogFooter({ errorMessage, busy, submitLabel, onClose 
                 </Alert>
             )}
             <div className="flex items-center justify-end gap-2 border-t border-border/75 bg-surface-subtle/45 px-6 py-3.5">
-                <Button type="button" variant="outline" onClick={onClose}>
+                <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
                     Cancel
                 </Button>
                 <Button type="submit" disabled={busy}>

@@ -32,13 +32,14 @@ export function useTaskTimerClock(activeTimer: ActiveTimerRecord | null, pageTas
             setFetchedTimerTitle(visibleTimerTitle);
             return;
         }
+        setFetchedTimerTitle('');
         let active = true;
         void window.devLedger.tasks
-            .listPage({ limit: 200, offset: 0, includeCompleted: true })
-            .then((page) => {
+            .getTitles([activeTaskId])
+            .then((titles) => {
                 if (!active) return;
-                const found = page.items.find((t) => t.id === activeTaskId);
-                if (found) setFetchedTimerTitle(found.title);
+                const foundTitle = titles[activeTaskId];
+                if (foundTitle) setFetchedTimerTitle(foundTitle);
             })
             .catch(() => undefined);
         return () => {

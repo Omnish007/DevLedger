@@ -28,16 +28,31 @@ export function startTableColumnResizeDrag({
     clearHideTimer,
     setDragIndicator,
     onSettled,
-}: ColumnDragParams): void {
+}: ColumnDragParams): () => void {
     event.preventDefault();
     event.stopPropagation();
     const startX = event.clientX;
     const totalWidth = Math.max(120, tableEl.getBoundingClientRect().width);
     const startPcts = readDomColumnPcts(tableEl);
-    if (divider.colIndex + 1 >= startPcts.length) return;
+    if (divider.colIndex + 1 >= startPcts.length) return () => undefined;
     const headerRow = tableEl.rows[0];
     const canvasRect = canvas.getBoundingClientRect();
-    const leftHeaderRect = headerRow?.cells[divider.colIndex]?.getBoundingClientRect();
+    let matchedCell: HTMLTableCellElement | null = null;
+    let matchedSpan = 1;
+    if (headerRow) {
+        let colCursor = 0;
+        for (let i = 0; i < headerRow.cells.length; i++) {
+            const candidate = headerRow.cells[i]!;
+            const span = Math.max(1, candidate.colSpan || 1);
+            if (divider.colIndex >= colCursor && divider.colIndex < colCursor + span) {
+                matchedCell = candidate;
+                matchedSpan = span;
+                break;
+            }
+            colCursor += span;
+        }
+    }
+    const leftHeaderRect = matchedSpan === 1 ? matchedCell?.getBoundingClientRect() : undefined;
     const leftColLeft = leftHeaderRect
         ? leftHeaderRect.left - canvasRect.left
         : divider.left - (startPcts[divider.colIndex]! / 100) * totalWidth;
@@ -51,6 +66,8 @@ export function startTableColumnResizeDrag({
     const pairSum = startPcts[divider.colIndex]! + startPcts[divider.colIndex + 1]!;
     const minPct = Math.max(10, Number(((56 / totalWidth) * 100).toFixed(1)));
     let latestPcts = [...startPcts];
+    let listenersActive = true;
+    let settledRafId: number | null = null;
 
     const publishColPreview = (leftPct: number, rightPct: number) => {
         const leftColWidth = Math.round((leftPct / 100) * totalWidth);
@@ -90,18 +107,36 @@ export function startTableColumnResizeDrag({
         publishColPreview(leftPct, rightPct);
     };
 
-    const onUp = () => {
+    const stopListeners = () => {
+        if (!listenersActive) return;
+        listenersActive = false;
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         isDraggingRef.current = false;
         document.body.style.cursor = '';
         setDragIndicator(null);
+    };
+
+    const cleanup = () => {
+        stopListeners();
+        if (settledRafId !== null) {
+            window.cancelAnimationFrame(settledRafId);
+            settledRafId = null;
+        }
+    };
+
+    const onUp = () => {
+        stopListeners();
         commitColumnWidthsPct(editor, cellEl, latestPcts);
-        window.requestAnimationFrame(onSettled);
+        settledRafId = window.requestAnimationFrame(() => {
+            settledRafId = null;
+            onSettled();
+        });
     };
 
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+    return cleanup;
 }
 
 interface RowDragParams {
@@ -124,7 +159,7 @@ export function startTableRowResizeDrag({
     clearHideTimer,
     setDragIndicator,
     onSettled,
-}: RowDragParams): void {
+}: RowDragParams): () => void {
     event.preventDefault();
     event.stopPropagation();
     const canvasRect = canvas.getBoundingClientRect();
@@ -133,7 +168,7 @@ export function startTableRowResizeDrag({
     const rowRect = divider.rowEl.getBoundingClientRect();
     const rowTop = rowRect.top - canvasRect.top;
     const targetCell = divider.rowEl.cells[0];
-    if (!targetCell) return;
+    if (!targetCell) return () => undefined;
 
     // Measure minimum intrinsic cell content height once so shrinking preview accurately shows content clamping.
     let minContentHeight = 36;
@@ -152,6 +187,8 @@ export function startTableRowResizeDrag({
     clearHideTimer();
     document.body.style.cursor = 'row-resize';
     let latestHeight = startHeight;
+    let listenersActive = true;
+    let settledRafId: number | null = null;
 
     const publishRowPreview = (targetHeight: number) => {
         const actualHeight = Math.max(minContentHeight, targetHeight);
@@ -180,16 +217,34 @@ export function startTableRowResizeDrag({
         publishRowPreview(latestHeight);
     };
 
-    const onUp = () => {
+    const stopListeners = () => {
+        if (!listenersActive) return;
+        listenersActive = false;
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         isDraggingRef.current = false;
         document.body.style.cursor = '';
         setDragIndicator(null);
+    };
+
+    const cleanup = () => {
+        stopListeners();
+        if (settledRafId !== null) {
+            window.cancelAnimationFrame(settledRafId);
+            settledRafId = null;
+        }
+    };
+
+    const onUp = () => {
+        stopListeners();
         commitRowHeight(editor, targetCell, Math.max(minContentHeight, latestHeight));
-        window.requestAnimationFrame(onSettled);
+        settledRafId = window.requestAnimationFrame(() => {
+            settledRafId = null;
+            onSettled();
+        });
     };
 
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+    return cleanup;
 }

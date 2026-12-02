@@ -42,7 +42,16 @@ export function listEntityRemindersPage(
     } = {},
 ): PageResult<ReminderRecord> {
     const page = normalizePage(input);
-    const clauses = [input.status ? 'status = ?' : "status IN ('scheduled', 'snoozed', 'delivered')"];
+    const activeTargetClause = `(
+      (entity_type = 'task' AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = reminders.entity_id AND t.deleted_at IS NULL))
+      OR (entity_type = 'project' AND EXISTS (SELECT 1 FROM projects p WHERE p.id = reminders.entity_id AND p.deleted_at IS NULL))
+      OR (entity_type = 'contact' AND EXISTS (SELECT 1 FROM contacts c WHERE c.id = reminders.entity_id AND c.deleted_at IS NULL))
+      OR (entity_type = 'note' AND EXISTS (SELECT 1 FROM notes n WHERE n.id = reminders.entity_id AND n.deleted_at IS NULL))
+    )`;
+    const clauses = [
+        input.status ? 'status = ?' : "status IN ('scheduled', 'snoozed', 'delivered')",
+        activeTargetClause,
+    ];
     const parameters: unknown[] = input.status ? [input.status] : [];
     if (input.entityType) {
         clauses.push('entity_type = ?');

@@ -19,6 +19,7 @@ import type {
     WorkspaceViewId,
 } from '@shared/contracts';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
+import { friendlyError } from '@/lib/utils';
 import { RouteFallback } from './RouteFallback';
 
 const ProjectsPage = lazy(() =>
@@ -101,36 +102,61 @@ export function WorkspaceRoutes({
                     onNavigate={(view) => void onNavigateTarget({ view })}
                     onNavigateTarget={(target) => void onNavigateTarget(target)}
                     onCompleteTask={async (id) => {
-                        await window.devLedger.tasks.update(id, { status: 'completed' });
-                        toast.success('Task completed');
-                        await onRefreshAll();
+                        try {
+                            await window.devLedger.tasks.update(id, { status: 'completed' });
+                            toast.success('Task completed');
+                            await onRefreshAll();
+                        } catch (caught) {
+                            toast.error(friendlyError(caught, 'Task could not be completed.'));
+                            throw caught;
+                        }
                     }}
                     onResolveBlocker={async (blockerId) => {
-                        await window.devLedger.operations.resolveBlocker(
-                            blockerId,
-                            'Resolved from overview.',
-                        );
-                        toast.success('Blocker resolved');
-                        await onRefreshAll();
+                        try {
+                            await window.devLedger.operations.resolveBlocker(
+                                blockerId,
+                                'Resolved from overview.',
+                            );
+                            toast.success('Blocker resolved');
+                            await onRefreshAll();
+                        } catch (caught) {
+                            toast.error(friendlyError(caught, 'Blocker could not be resolved.'));
+                            throw caught;
+                        }
                     }}
                     onStartTimer={async (id) => {
-                        await window.devLedger.tasks.startTimer(id);
-                        toast.success('Timer started');
-                        await onRefreshAll();
+                        try {
+                            await window.devLedger.tasks.startTimer(id);
+                            toast.success('Timer started');
+                            await onRefreshAll();
+                        } catch (caught) {
+                            toast.error(friendlyError(caught, 'Timer could not be started.'));
+                            throw caught;
+                        }
                     }}
                     onStopTimer={async (id) => {
-                        const secs = await window.devLedger.tasks.stopTimer(id);
-                        toast.success(`Timer stopped · ${Math.round(secs / 60)} minutes`);
-                        await onRefreshAll();
+                        try {
+                            const secs = await window.devLedger.tasks.stopTimer(id);
+                            toast.success(`Timer stopped · ${Math.round(secs / 60)} minutes`);
+                            await onRefreshAll();
+                        } catch (caught) {
+                            toast.error(friendlyError(caught, 'Timer could not be stopped.'));
+                            throw caught;
+                        }
                     }}
                     onReminderAction={async (id, action) => {
-                        await window.devLedger.operations.updateReminder(
-                            id,
-                            action === 'snooze' ? 'snooze' : 'dismiss',
-                            undefined,
-                            action === 'snooze' ? 60 : undefined,
-                        );
-                        await onRefreshAll();
+                        try {
+                            await window.devLedger.operations.updateReminder(
+                                id,
+                                action === 'snooze' ? 'snooze' : 'dismiss',
+                                undefined,
+                                action === 'snooze' ? 60 : undefined,
+                            );
+                            await onRefreshAll();
+                        } catch (caught) {
+                            toast.error(friendlyError(caught, 'Reminder could not be updated.'));
+                            throw caught;
+                        }
                     }}
                 />
             )}
@@ -323,10 +349,15 @@ export function WorkspaceRoutes({
                     onClearOfflineBackupDestination={() => window.devLedger.backups.clearOfflineDestination()}
                     onCheckOllama={() => window.devLedger.ai.status()}
                     onIndexSemantic={() => window.devLedger.ai.indexSemanticKnowledge()}
+                    onSyncSemantic={() => window.devLedger.ai.syncSemanticKnowledge()}
+                    onGetSemanticStats={() => window.devLedger.ai.getSemanticStats()}
+                    onClearSemanticIndex={() => window.devLedger.ai.clearSemanticIndex()}
+                    onClearSummaryCache={() => window.devLedger.ai.clearSummaryCache()}
                 />
             )}
             {activeView === 'contacts' && (
                 <ContactsPage
+                    focusContactId={navTarget.recordId}
                     initialProjectId={navTarget.projectId}
                     onConsumeFocus={() => setNavTarget({ view: 'contacts' })}
                     onCreate={async (i: ContactInput) => {

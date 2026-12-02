@@ -68,6 +68,7 @@ export class WorkspaceDashboardService extends WorkspaceTasksService {
     setSetting(key: string, value: unknown): void {
         if (!/^[a-z][a-z0-9_.-]{0,63}$/i.test(key)) throw new Error('Invalid settings key.');
         const json = JSON.stringify(value);
+        if (typeof json !== 'string') throw new Error('Settings value must be JSON-serializable.');
         if (json.length > 20_000) throw new Error('Settings values must be smaller than 20 KB.');
         writeAppSetting(this.db, key, value, nowIso());
     }
@@ -91,7 +92,9 @@ export class WorkspaceDashboardService extends WorkspaceTasksService {
              WHERE t.deleted_at IS NULL AND t.status NOT IN ('completed', 'cancelled')
                AND (t.status = 'blocked' OR tb.id IS NOT NULL)`,
         );
-        const activeTimers = this.scalar('SELECT count(*) FROM time_entries WHERE is_active = 1');
+        const activeTimers = this.scalar(
+            'SELECT count(*) FROM time_entries te JOIN tasks t ON t.id = te.task_id WHERE te.is_active = 1 AND t.deleted_at IS NULL',
+        );
         const pendingDocuments = this.scalar(
             "SELECT count(*) FROM documents WHERE status IN ('queued', 'extracting', 'needs_attention') AND deleted_at IS NULL",
         );
@@ -195,10 +198,16 @@ export class WorkspaceDashboardService extends WorkspaceTasksService {
         const horizonIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
         const reminderRows = this.db
             .prepare(
-                `SELECT id, entity_type, entity_id, due_at, status, message
-                 FROM reminders
-                 WHERE status IN ('scheduled', 'delivered', 'snoozed') AND due_at <= ?
-                 ORDER BY due_at ASC LIMIT 8`,
+                `SELECT r.id, r.entity_type, r.entity_id, r.due_at, r.status, r.message
+                 FROM reminders r
+                 WHERE r.status IN ('scheduled', 'delivered', 'snoozed') AND r.due_at <= ?
+                   AND (
+                     (r.entity_type = 'task' AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.entity_id AND t.deleted_at IS NULL))
+                     OR (r.entity_type = 'project' AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.entity_id AND p.deleted_at IS NULL))
+                     OR (r.entity_type = 'contact' AND EXISTS (SELECT 1 FROM contacts c WHERE c.id = r.entity_id AND c.deleted_at IS NULL))
+                     OR (r.entity_type = 'note' AND EXISTS (SELECT 1 FROM notes n WHERE n.id = r.entity_id AND n.deleted_at IS NULL))
+                   )
+                 ORDER BY r.due_at ASC LIMIT 8`,
             )
             .all(horizonIso) as Array<Record<string, unknown>>;
         const resolvedReminders = resolveRecordSummaries(

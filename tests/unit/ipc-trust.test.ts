@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isTrustedRendererFrame } from '../../src/main/ipc/trust.ts';
+import { noteUpdate } from '../../src/main/ipc/schemas.ts';
 
 test('development renderer trust is restricted to the configured origin and entry document', () => {
     const devUrl = 'http://127.0.0.1:5173';
@@ -40,4 +41,10 @@ test('production renderer trust requires the exact bundled file and rejects chil
         false,
     );
     assert.equal(isTrustedRendererFrame({ url: 'not a url', parent: null }, undefined, [expected]), false);
+});
+
+test('noteUpdate schema does not inject default Untitled note when title is omitted', () => {
+    const parsed = noteUpdate.parse({ content: '<p>Updated body only</p>' });
+    assert.equal('title' in parsed, false);
+    assert.equal(parsed.content, '<p>Updated body only</p>');
 });

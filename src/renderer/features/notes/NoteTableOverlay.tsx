@@ -34,9 +34,11 @@ export function NoteTableOverlay({
         setColMenuOpen,
         rowMenuOpen,
         setRowMenuOpen,
+        closeMenus,
         dragIndicator,
         setDragIndicator,
         isDraggingRef,
+        registerDragCleanup,
         selectionState,
         clearHideTimer,
         scheduleHide,
@@ -45,13 +47,12 @@ export function NoteTableOverlay({
 
     function runOnTargetCell(cellEl: HTMLTableCellElement | undefined, action: () => boolean | undefined) {
         if (!editor || editor.isDestroyed) return;
+        closeMenus();
         if (cellEl) {
             const pos = resolveCellDocPos(editor, cellEl);
             if (pos !== null) editor.chain().focus().setTextSelection(pos).run();
         }
         action();
-        setColMenuOpen(false);
-        setRowMenuOpen(false);
     }
 
     function appendBottomRow() {
@@ -99,18 +100,20 @@ export function NoteTableOverlay({
                         title="Drag to resize column width · Double-click to equalize"
                         onMouseDown={(e) => {
                             if (!canvasRef.current) return;
-                            startTableColumnResizeDrag({
-                                event: e,
-                                divider,
-                                editor,
-                                tableEl: activeTarget.tableEl,
-                                cellEl: activeTarget.cellEl,
-                                canvas: canvasRef.current,
-                                isDraggingRef,
-                                clearHideTimer,
-                                setDragIndicator,
-                                onSettled: measure,
-                            });
+                            registerDragCleanup(
+                                startTableColumnResizeDrag({
+                                    event: e,
+                                    divider,
+                                    editor,
+                                    tableEl: activeTarget.tableEl,
+                                    cellEl: activeTarget.cellEl,
+                                    canvas: canvasRef.current,
+                                    isDraggingRef,
+                                    clearHideTimer,
+                                    setDragIndicator,
+                                    onSettled: measure,
+                                }),
+                            );
                         }}
                         onDoubleClick={(e) => {
                             e.preventDefault();
@@ -152,16 +155,18 @@ export function NoteTableOverlay({
                         title="Drag to resize row height · Double-click to reset"
                         onMouseDown={(e) => {
                             if (!canvasRef.current) return;
-                            startTableRowResizeDrag({
-                                event: e,
-                                divider,
-                                editor,
-                                canvas: canvasRef.current,
-                                isDraggingRef,
-                                clearHideTimer,
-                                setDragIndicator,
-                                onSettled: measure,
-                            });
+                            registerDragCleanup(
+                                startTableRowResizeDrag({
+                                    event: e,
+                                    divider,
+                                    editor,
+                                    canvas: canvasRef.current,
+                                    isDraggingRef,
+                                    clearHideTimer,
+                                    setDragIndicator,
+                                    onSettled: measure,
+                                }),
+                            );
                         }}
                         onDoubleClick={(e) => {
                             e.preventDefault();
@@ -270,6 +275,7 @@ export function NoteTableOverlay({
                                                 key={preset.label}
                                                 type="button"
                                                 onClick={() => {
+                                                    closeMenus();
                                                     setColumnWidthPreset(
                                                         editor,
                                                         activeTarget.tableEl,
@@ -277,7 +283,6 @@ export function NoteTableOverlay({
                                                         metrics.colIndex,
                                                         preset.pct,
                                                     );
-                                                    setColMenuOpen(false);
                                                 }}
                                                 className="rounded border border-border/80 bg-surface-subtle/60 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/10"
                                             >
@@ -381,8 +386,8 @@ export function NoteTableOverlay({
                                         key={preset.label}
                                         type="button"
                                         onClick={() => {
+                                            closeMenus();
                                             commitRowHeight(editor, activeTarget.cellEl, preset.px);
-                                            setRowMenuOpen(false);
                                         }}
                                         className="rounded border border-border/80 bg-surface-subtle/60 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/10"
                                     >

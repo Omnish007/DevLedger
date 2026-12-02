@@ -15,10 +15,26 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { targetFromRecord } from '@/lib/navigation';
 import { friendlyError } from '@/lib/utils';
 
+function sameNavTarget(a: WorkspaceNavigationTarget, b: WorkspaceNavigationTarget): boolean {
+    return (
+        a.view === b.view &&
+        (a.recordId ?? undefined) === (b.recordId ?? undefined) &&
+        (a.projectId ?? null) === (b.projectId ?? null) &&
+        (a.tag ?? undefined) === (b.tag ?? undefined)
+    );
+}
+
 export function useWorkspaceSession(captureWindow: boolean) {
     const [navTarget, setNavTarget] = useState<WorkspaceNavigationTarget>({ view: 'dashboard' });
+    const navTargetRef = useRef<WorkspaceNavigationTarget>(navTarget);
+    navTargetRef.current = navTarget;
     const [navHistory, setNavHistory] = useState<WorkspaceNavigationTarget[]>([]);
     const activeView = navTarget.view;
+
+    const updateNavTarget = useCallback((next: WorkspaceNavigationTarget) => {
+        navTargetRef.current = next;
+        setNavTarget(next);
+    }, []);
 
     const [metadata, setMetadata] = useState<AppMetadata | null>(null);
     const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -34,42 +50,53 @@ export function useWorkspaceSession(captureWindow: boolean) {
 
     const notesFlushRef = useRef<(() => Promise<boolean>) | null>(null);
     const viewRequestRef = useRef(0);
+    const refreshRequestRef = useRef(0);
     const dashboardSummaryPrefetched = useRef(false);
 
-    const loadViewData = useCallback(async (view: ViewId) => {
+    const loadViewData = useCallback(async (view: ViewId, isCurrent: () => boolean = () => true) => {
         switch (view) {
             case 'dashboard': {
+                const usePrefetched = dashboardSummaryPrefetched.current;
+                dashboardSummaryPrefetched.current = false;
                 const [dashboard, projectPage] = await Promise.all([
-                    dashboardSummaryPrefetched.current
-                        ? Promise.resolve(null)
-                        : window.devLedger.dashboard.getSummary(),
+                    usePrefetched ? Promise.resolve(null) : window.devLedger.dashboard.getSummary(),
                     window.devLedger.projects.listPage({ limit: 6, offset: 0 }),
                 ]);
-                dashboardSummaryPrefetched.current = false;
+                if (!isCurrent()) return;
                 if (dashboard) setSummary(dashboard);
                 setProjects(projectPage.items);
                 break;
             }
-            case 'tasks':
+            case 'tasks': {
+                if (!isCurrent()) return;
                 setProjects([]);
-                setActiveTimer(await window.devLedger.tasks.getActiveTimer());
+                const timer = await window.devLedger.tasks.getActiveTimer();
+                if (!isCurrent()) return;
+                setActiveTimer(timer);
                 break;
-            case 'documents':
+            }
+            case 'documents': {
+                if (!isCurrent()) return;
                 setProjects([]);
-                setVaultStatus(await window.devLedger.vault.status());
+                const vault = await window.devLedger.vault.status();
+                if (!isCurrent()) return;
+                setVaultStatus(vault);
                 break;
+            }
             case 'settings': {
                 const [meta, settingRows, vault] = await Promise.all([
                     window.devLedger.app.getMetadata(),
                     window.devLedger.settings.getAll(),
                     window.devLedger.vault.status(),
                 ]);
+                if (!isCurrent()) return;
                 setMetadata(meta);
                 setSettings(settingRows);
                 setVaultStatus(vault);
                 break;
             }
             default:
+                if (!isCurrent()) return;
                 setProjects([]);
                 setNotes([]);
                 break;
@@ -77,13 +104,24 @@ export function useWorkspaceSession(captureWindow: boolean) {
     }, []);
 
     const refreshAll = useCallback(async () => {
+        const viewRequestId = viewRequestRef.current;
+        const refreshId = ++refreshRequestRef.current;
         const [dashboard, timer] = await Promise.all([
             window.devLedger.dashboard.getSummary(),
             window.devLedger.tasks.getActiveTimer(),
         ]);
+        if (refreshId !== refreshRequestRef.current) return;
         setSummary(dashboard);
         setActiveTimer(timer);
-        if (activeView === 'dashboard' || activeView === 'settings') await loadViewData(activeView);
+        if (
+            (activeView === 'dashboard' || activeView === 'settings') &&
+            viewRequestId === viewRequestRef.current
+        ) {
+            await loadViewData(
+                activeView,
+                () => viewRequestRef.current === viewRequestId && refreshRequestRef.current === refreshId,
+            );
+        }
     }, [activeView, loadViewData]);
 
     useEffect(() => {
@@ -138,7 +176,7 @@ export function useWorkspaceSession(captureWindow: boolean) {
         if (loading || captureWindow) return;
         const requestId = ++viewRequestRef.current;
         setViewLoading(true);
-        void loadViewData(activeView)
+        void loadViewData(activeView, () => viewRequestRef.current === requestId)
             .catch((error: unknown) => {
                 if (requestId === viewRequestRef.current)
                     toast.error(friendlyError(error, 'This workspace view could not be loaded.'));
@@ -166,34 +204,48 @@ export function useWorkspaceSession(captureWindow: boolean) {
     }, [isDarkTheme]);
 
     async function navigateToTarget(next: WorkspaceNavigationTarget, pushHistory = true) {
+        const current = navTargetRef.current;
         if (
-            activeView === 'notes' &&
+            current.view === 'notes' &&
             next.view !== 'notes' &&
             notesFlushRef.current &&
             !(await notesFlushRef.current())
         )
             return;
-        if (pushHistory) setNavHistory((prev) => [...prev.slice(-19), navTarget]);
-        setNavTarget(next);
+        if (sameNavTarget(next, navTargetRef.current)) return;
+        if (pushHistory) {
+            const snapshot = navTargetRef.current;
+            setNavHistory((prev) => [...prev.slice(-19), snapshot]);
+        }
+        updateNavTarget(next);
     }
 
     async function handleGoBack() {
         const previous = navHistory.at(-1);
         if (!previous) return;
         if (
-            activeView === 'notes' &&
+            navTargetRef.current.view === 'notes' &&
             previous.view !== 'notes' &&
             notesFlushRef.current &&
             !(await notesFlushRef.current())
         )
             return;
         setNavHistory((prev) => prev.slice(0, -1));
-        setNavTarget(previous);
+        updateNavTarget(previous);
     }
 
     async function openCapture() {
-        if (activeView === 'notes' && notesFlushRef.current && !(await notesFlushRef.current())) return;
-        await window.devLedger.capture.open();
+        try {
+            if (
+                navTargetRef.current.view === 'notes' &&
+                notesFlushRef.current &&
+                !(await notesFlushRef.current())
+            )
+                return;
+            await window.devLedger.capture.open();
+        } catch (error) {
+            toast.error(friendlyError(error, 'Quick capture could not be opened.'));
+        }
     }
 
     async function importProject() {
@@ -223,7 +275,7 @@ export function useWorkspaceSession(captureWindow: boolean) {
 
     return {
         navTarget,
-        setNavTarget,
+        setNavTarget: updateNavTarget,
         navHistory,
         activeView,
         metadata,

@@ -134,7 +134,7 @@ export function searchNotes(context: WorkspaceSearchContext): void {
             const likeRows = db
                 .prepare(
                     `SELECT n.id, n.project_id, n.title, n.updated_at,
-                substr(n.content, 1, 200000) AS excerpt, substr(n.content, 1, 200000) AS fallback_content, 0 AS score
+                substr(n.content, 1, 600) AS excerpt, n.content AS fallback_content, 0 AS score
                 FROM notes n WHERE ${baseFilter}
                 AND (lower(n.title) LIKE ? ESCAPE '\\' OR lower(n.content) LIKE ? ESCAPE '\\')
                 ORDER BY n.updated_at DESC LIMIT ?`,
@@ -378,11 +378,12 @@ export function searchContacts(context: WorkspaceSearchContext): void {
                 c.notes AS excerpt, 0 AS score
                 FROM contacts c WHERE ${contactFilter}
                 AND (lower(c.name) LIKE ? ESCAPE '\\' OR lower(c.company) LIKE ? ESCAPE '\\' OR lower(c.role) LIKE ? ESCAPE '\\'
-                  OR lower(c.email) LIKE ? ESCAPE '\\' OR lower(c.notes) LIKE ? ESCAPE '\\' OR lower(c.custom_attributes_json) LIKE ? ESCAPE '\\')
+                  OR lower(c.email) LIKE ? ESCAPE '\\' OR lower(c.phone) LIKE ? ESCAPE '\\' OR lower(c.notes) LIKE ? ESCAPE '\\' OR lower(c.custom_attributes_json) LIKE ? ESCAPE '\\')
                 ORDER BY c.updated_at DESC LIMIT ?`,
             )
             .all(
                 ...contactParams,
+                escapedRaw,
                 escapedRaw,
                 escapedRaw,
                 escapedRaw,

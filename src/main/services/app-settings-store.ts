@@ -18,7 +18,15 @@ export function listAppSettings(db: Database.Database): Record<string, unknown> 
         key: string;
         value_json: string;
     }>;
-    return Object.fromEntries(rows.map((row) => [row.key, JSON.parse(row.value_json) as unknown]));
+    const entries: Array<[string, unknown]> = [];
+    for (const row of rows) {
+        try {
+            entries.push([row.key, JSON.parse(row.value_json) as unknown]);
+        } catch {
+            /* Ignore corrupted setting rows so valid settings still load. */
+        }
+    }
+    return Object.fromEntries(entries);
 }
 
 /** Persist a single JSON-encoded setting into app_settings. */
@@ -28,8 +36,11 @@ export function writeAppSetting(
     value: unknown,
     updatedAt = new Date().toISOString(),
 ): void {
+    if (value === undefined) throw new Error('Setting value cannot be undefined.');
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) throw new Error('Setting value must be JSON-serializable.');
     db.prepare(
         `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-    ).run(key, JSON.stringify(value), updatedAt);
+    ).run(key, serialized, updatedAt);
 }

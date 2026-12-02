@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, FileText, FolderKanban, ListTodo, NotebookPen, Users } from 'lucide-react';
 import type {
     ContactRecord,
@@ -38,8 +38,15 @@ export function ProjectDetailSheet({
     const [contacts, setContacts] = useState<ContactRecord[]>([]);
     const [error, setError] = useState('');
 
+    const scopeRequestRef = useRef(0);
     const projectId = project?.id ?? null;
     const loadScope = useCallback(async () => {
+        const requestId = ++scopeRequestRef.current;
+        setTasks([]);
+        setNotes([]);
+        setDocuments([]);
+        setContacts([]);
+        setError('');
         if (!projectId) return;
         try {
             const [taskPage, notePage, docPage, contactPage] = await Promise.all([
@@ -48,18 +55,23 @@ export function ProjectDetailSheet({
                 window.devLedger.documents.listPage({ projectId, limit: 30, offset: 0 }),
                 window.devLedger.contacts.listPage({ projectId, limit: 30, offset: 0 }),
             ]);
+            if (requestId !== scopeRequestRef.current) return;
             setTasks(taskPage.items);
             setNotes(notePage.items);
             setDocuments(docPage.items);
             setContacts(contactPage.items);
             setError('');
         } catch (caught) {
+            if (requestId !== scopeRequestRef.current) return;
             setError(friendlyError(caught, 'Project records could not be loaded.'));
         }
     }, [projectId]);
 
     useEffect(() => {
         void loadScope();
+        return () => {
+            scopeRequestRef.current += 1;
+        };
     }, [loadScope]);
 
     const jump = (target: WorkspaceNavigationTarget) => {
@@ -325,6 +337,7 @@ export function ProjectDetailSheet({
 
                             <TabsContent value="links">
                                 <RecordConnectionsPanel
+                                    key={project.id}
                                     entityType="project"
                                     entityId={project.id}
                                     onNavigate={jump}

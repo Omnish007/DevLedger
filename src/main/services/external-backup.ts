@@ -130,14 +130,19 @@ export async function listExternalSnapshots(
         // Only manage timestamped snapshots created by DevLedger's automatic-backup flow.
         // Never include manually named archives or other applications' .nsbackup files
         // in automatic retention, because retention is allowed to delete its input set.
-        if (
-            !entry.isFile() ||
-            !/^snapshot-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z-[a-f0-9]{8}\.nsbackup$/.test(entry.name)
-        )
-            continue;
+        const match =
+            /^snapshot-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})\.(\d{3})Z-[a-f0-9]{8}\.nsbackup$/.exec(
+                entry.name,
+            );
+        if (!entry.isFile() || !match) continue;
         const path = join(directory, entry.name);
-        const details = await stat(path);
-        snapshots.push({ path, createdAt: details.mtime.toISOString() });
+        const candidate = `${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`;
+        const parsedTime = Date.parse(candidate);
+        const createdAt =
+            Number.isFinite(parsedTime) && new Date(parsedTime).toISOString() === candidate
+                ? candidate
+                : (await stat(path)).mtime.toISOString();
+        snapshots.push({ path, createdAt });
     }
     return snapshots;
 }
