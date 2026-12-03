@@ -39,9 +39,7 @@ test('maintains zero horizontal overflow across viewports and supports compact d
     for (const label of ['Overview', 'Tasks', 'Documents', 'Settings']) {
         await toggle.click();
         await page.getByRole('button', { name: label, exact: true }).click();
-        await page.waitForTimeout(120);
-        const mainBox = await page.locator('main').boundingBox();
-        expect(mainBox?.x ?? 999, `Mobile main left offset on ${label}`).toBeLessThan(10);
+        await expect.poll(async () => (await page.locator('main').boundingBox())?.x ?? 999).toBeLessThan(2);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow, `Mobile overflow on ${label}`).toBeLessThanOrEqual(1);
     }
