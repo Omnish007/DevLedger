@@ -11,9 +11,15 @@ import {
     RefreshCw,
     Search,
     Settings2,
+    Trash2,
     Users,
 } from 'lucide-react';
-import type { WorkspaceNavigationTarget, WorkspaceViewId } from '@shared/contracts';
+import type {
+    ActiveTimerRecord,
+    VaultStatus,
+    WorkspaceNavigationTarget,
+    WorkspaceViewId,
+} from '@shared/contracts';
 import { DevLedgerLogo } from '@/components/shared/BrandMark';
 import { CommandPaletteDialog, type CommandPaletteNavItem } from '@/components/shared/CommandPaletteDialog';
 import { NotificationsPopover } from '@/components/shared/NotificationsPopover';
@@ -35,6 +41,7 @@ import {
     SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useGlobalShortcuts } from '@/lib/shortcut-registry';
 
 export type ViewId = WorkspaceViewId;
 
@@ -46,11 +53,16 @@ const navigation: CommandPaletteNavItem[] = [
     { id: 'documents', label: 'Documents', icon: FileText },
     { id: 'contacts', label: 'Contacts', icon: Users },
     { id: 'search', label: 'Search', icon: Search },
+    { id: 'trash', label: 'Trash', icon: Trash2 },
     { id: 'settings', label: 'Settings', icon: Settings2 },
 ];
 
-const workspaceNavigation = navigation.filter((item) => item.id !== 'search' && item.id !== 'settings');
-const utilityNavigation = navigation.filter((item) => item.id === 'search' || item.id === 'settings');
+const workspaceNavigation = navigation.filter(
+    (item) => item.id !== 'search' && item.id !== 'trash' && item.id !== 'settings',
+);
+const utilityNavigation = navigation.filter(
+    (item) => item.id === 'search' || item.id === 'trash' || item.id === 'settings',
+);
 
 interface AppShellProps {
     activeView: ViewId;
@@ -63,6 +75,13 @@ interface AppShellProps {
     onRefresh: () => void;
     sidebarOpen: boolean;
     onSidebarOpenChange: (open: boolean) => void;
+    activeTimer?: ActiveTimerRecord | null | undefined;
+    vaultStatus?: VaultStatus | undefined;
+    settings?: Record<string, unknown> | undefined;
+    onRefreshAll?: (() => Promise<void>) | undefined;
+    onThemeUpdated?: ((theme: string) => void) | undefined;
+    onVaultStatusChange?: ((status: VaultStatus) => void) | undefined;
+    onActiveTimerChange?: ((timer: ActiveTimerRecord | null) => void) | undefined;
 }
 
 export function AppShell({
@@ -76,6 +95,13 @@ export function AppShell({
     onRefresh,
     sidebarOpen,
     onSidebarOpenChange,
+    activeTimer = null,
+    vaultStatus = { configured: false, unlocked: false },
+    settings = {},
+    onRefreshAll,
+    onThemeUpdated,
+    onVaultStatusChange,
+    onActiveTimerChange,
 }: AppShellProps) {
     const [commandOpen, setCommandOpen] = useState(false);
     const isMobile = useMediaQuery('(max-width: 639px)');
@@ -97,16 +123,15 @@ export function AppShell({
         onNavigate(view);
     };
 
-    useEffect(() => {
-        const handler = (event: KeyboardEvent) => {
-            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-                event.preventDefault();
-                setCommandOpen(true);
-            }
-        };
-        window.addEventListener('keydown', handler);
-        return () => window.removeEventListener('keydown', handler);
-    }, []);
+    useGlobalShortcuts([
+        {
+            id: 'command-palette',
+            match: (event) => (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k',
+            allowInEditable: true,
+            allowWhenModalOpen: true,
+            handler: () => setCommandOpen((open) => !open),
+        },
+    ]);
 
     const renderNavigation = (items: typeof navigation) =>
         items.map((item) => {
@@ -273,10 +298,17 @@ export function AppShell({
             <CommandPaletteDialog
                 open={commandOpen}
                 navigation={navigation}
+                activeTimer={activeTimer}
+                vaultStatus={vaultStatus}
+                settings={settings}
                 onOpenChange={setCommandOpen}
                 onNavigate={onNavigate}
                 onNavigateTarget={onNavigateTarget}
                 onQuickCapture={onQuickCapture}
+                onRefreshAll={onRefreshAll}
+                onThemeUpdated={onThemeUpdated}
+                onVaultStatusChange={onVaultStatusChange}
+                onActiveTimerChange={onActiveTimerChange}
             />
         </SidebarProvider>
     );

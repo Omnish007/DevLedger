@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type {
+    BulkActionResult,
+    BulkTaskAction,
     PageRequest,
     PageResult,
+    TaskFromNoteInput,
+    TaskFromNoteResult,
     TaskInput,
     TaskRecord,
     TaskRelationSummary,
@@ -10,7 +14,9 @@ import type {
 import { isValidDateOnly } from '../../../domain/date-only.ts';
 import { escapeLikeQuery, normalizePage } from '../../../domain/pagination.ts';
 import { safeFtsQuery } from '../../../domain/validation.ts';
+import { mapLink } from '../operations-mappers.ts';
 import { mapTask, nowIso } from './base.ts';
+import { executeBulkTaskAction } from './bulk.ts';
 import { WorkspaceNotesService } from './notes.ts';
 import { buildTaskRelationSummaries } from './task-relations.ts';
 import {
@@ -21,6 +27,7 @@ import {
     startTaskTimer,
     stopTaskTimer,
 } from './task-timers.ts';
+import { closeActiveTimerForTask, upsertEntityTrashEntry } from './trash-helpers.ts';
 
 export class WorkspaceTasksService extends WorkspaceNotesService {
     private timerContext(): TaskTimerContext {
@@ -41,6 +48,7 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
         const likePattern = `%${escapeLikeQuery(normalizedQuery)}%`;
         const match = safeFtsQuery(query);
         const includeCompleted = input.includeCompleted !== false;
+        const includeArchived = input.includeArchived === true ? 1 : 0;
         const order = `COALESCE(due_date, date(due_at, 'localtime')) IS NULL,
       COALESCE(due_date, date(due_at, 'localtime')), due_date IS NULL, due_at, created_at`;
         const queryClause =
@@ -49,7 +57,7 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
                 : match
                   ? ` AND (id IN (SELECT task_id FROM task_search WHERE task_search MATCH ?) OR lower(title) LIKE ? ESCAPE '\\' OR lower(description) LIKE ? ESCAPE '\\')`
                   : ` AND (lower(title) LIKE ? ESCAPE '\\' OR lower(description) LIKE ? ESCAPE '\\')`;
-        const where = `deleted_at IS NULL AND (? IS NULL OR project_id = ?) AND (? IS NULL OR status = ?)${queryClause} AND (? IS NOT NULL OR ? = 1 OR status NOT IN ('completed', 'cancelled'))`;
+        const where = `deleted_at IS NULL AND (? = 1 OR archived_at IS NULL) AND (? IS NULL OR project_id = ?) AND (? IS NULL OR status = ?)${queryClause} AND (? IS NOT NULL OR ? = 1 OR status NOT IN ('completed', 'cancelled'))`;
         const queryParams =
             normalizedQuery === ''
                 ? []
@@ -57,6 +65,7 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
                   ? [match, likePattern, likePattern]
                   : [likePattern, likePattern];
         const params = [
+            includeArchived,
             projectId,
             projectId,
             status,
@@ -247,31 +256,23 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
         const now = nowIso();
         const remove = () => {
             const existing = this.db
-                .prepare('SELECT id FROM tasks WHERE id = ? AND deleted_at IS NULL')
-                .get(id) as { id: string } | undefined;
+                .prepare('SELECT id, project_id, title FROM tasks WHERE id = ? AND deleted_at IS NULL')
+                .get(id) as { id: string; project_id: string; title: string } | undefined;
             if (!existing) throw new Error('Task not found.');
-            const active = this.db
-                .prepare('SELECT id, started_at FROM time_entries WHERE task_id = ? AND is_active = 1')
-                .get(id) as { id: string; started_at: string } | undefined;
-            if (active) {
-                const startMs = Date.parse(active.started_at);
-                const endMs = Date.parse(now);
-                const seconds =
-                    Number.isFinite(startMs) && Number.isFinite(endMs)
-                        ? Math.max(0, Math.floor((endMs - startMs) / 1_000))
-                        : 0;
-                this.db
-                    .prepare(
-                        'UPDATE time_entries SET is_active = 0, ended_at = ?, duration_seconds = ? WHERE id = ? AND is_active = 1',
-                    )
-                    .run(now, seconds, active.id);
-            }
+            closeActiveTimerForTask(this.db, id, now);
             const result = this.db
                 .prepare(
                     'UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
                 )
                 .run(now, now, id);
             if (result.changes === 0) throw new Error('Task not found.');
+            upsertEntityTrashEntry(this.db, {
+                entityType: 'task',
+                entityId: id,
+                title: existing.title,
+                projectId: existing.project_id,
+                deletedAt: now,
+            });
             this.addActivity('task', id, 'deleted', 'Moved task to trash');
         };
         if (typeof this.db.transaction === 'function') {
@@ -286,6 +287,103 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
             this.db.exec('ROLLBACK');
             throw error;
         }
+    }
+
+    createTaskFromNote(input: TaskFromNoteInput): TaskFromNoteResult {
+        const note = this.db
+            .prepare('SELECT id, project_id, title, locked FROM notes WHERE id = ? AND deleted_at IS NULL')
+            .get(input.noteId) as
+            { id: string; project_id: string | null; title: string; locked: number } | undefined;
+        if (!note) throw new Error('Source note not found.');
+        if (note.locked) throw new Error('Unlock the note before converting items to tasks.');
+
+        const projectId = input.projectId ?? note.project_id;
+        if (!projectId) throw new Error('Select a project before creating a task from this note.');
+        this.assertProjectExists(projectId);
+
+        const title = input.title.trim();
+        if (!title || title.length > 200) throw new Error('Task title must be between 1 and 200 characters.');
+        this.validateTaskDueDate(null, input.dueDate);
+
+        const sourceBlockId = input.sourceBlockId?.trim() || undefined;
+        if (sourceBlockId && !input.allowDuplicate) {
+            const existingLink = this.db
+                .prepare(
+                    `SELECT el.* FROM entity_links el
+                     JOIN tasks t ON t.id = el.target_id
+                     WHERE el.source_type = 'note' AND el.source_id = ?
+                       AND el.target_type = 'task' AND el.relationship = 'action-item'
+                       AND t.deleted_at IS NULL
+                       AND json_extract(el.metadata_json, '$.blockId') = ?
+                     LIMIT 1`,
+                )
+                .get(note.id, sourceBlockId) as Record<string, unknown> | undefined;
+            if (existingLink) {
+                const existingTask = this.getTask(String(existingLink['target_id']));
+                if (existingTask) {
+                    return {
+                        task: existingTask,
+                        link: mapLink(existingLink, 'outgoing'),
+                        duplicateOfTaskId: existingTask.id,
+                    };
+                }
+            }
+        }
+
+        const taskId = randomUUID();
+        const linkId = randomUUID();
+        const now = nowIso();
+        const noteLabel = note.title || 'Untitled note';
+        const snippet = input.sourceSnippet?.trim();
+        const fallbackDescription = snippet
+            ? `From note "${noteLabel}": ${snippet.slice(0, 280)}`
+            : `From note "${noteLabel}"`;
+        const description = input.description?.trim() || fallbackDescription;
+        const metadata: Record<string, unknown> = {
+            ...(sourceBlockId ? { blockId: sourceBlockId } : {}),
+            ...(snippet ? { snippet: snippet.slice(0, 280) } : {}),
+            noteTitle: noteLabel,
+        };
+
+        const tx = this.db.transaction(() => {
+            this.db
+                .prepare(
+                    `INSERT INTO tasks (id, project_id, parent_id, title, description, priority, due_at, due_date,
+                     estimate_minutes, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+                )
+                .run(
+                    taskId,
+                    projectId,
+                    title,
+                    description,
+                    input.priority ?? 'medium',
+                    null,
+                    input.dueDate ?? null,
+                    now,
+                    now,
+                );
+            this.db
+                .prepare(
+                    `INSERT INTO entity_links
+                     (id, source_type, source_id, target_type, target_id, relationship, created_at, metadata_json)
+                     VALUES (?, 'note', ?, 'task', ?, 'action-item', ?, ?)`,
+                )
+                .run(linkId, note.id, taskId, now, JSON.stringify(metadata));
+            this.addActivity('task', taskId, 'created', `Created task ${title} from note`);
+        });
+        tx.immediate();
+
+        const task = this.getTask(taskId);
+        const linkRow = this.db.prepare('SELECT * FROM entity_links WHERE id = ?').get(linkId) as
+            Record<string, unknown> | undefined;
+        if (!task || !linkRow) throw new Error('Task creation from note could not be verified.');
+        return { task, link: mapLink(linkRow, 'outgoing') };
+    }
+
+    bulkTasks(ids: string[], action: BulkTaskAction): BulkActionResult {
+        return executeBulkTaskAction(this.db, ids, action, (entityType, entityId, eventType, summary) =>
+            this.addActivity(entityType, entityId, eventType, summary),
+        );
     }
 
     startTimer(taskId: string): string {

@@ -1,28 +1,57 @@
+import { useRef } from 'react';
 import { FileText, FolderKanban, LockKeyhole } from 'lucide-react';
 import { stripHtmlToPlainText } from '@domain/html-text';
 import type { NoteRecord } from '@shared/contracts';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cn, formatRelative } from '@/lib/utils';
 
 interface NoteListCardProps {
     note: NoteRecord;
     selected: boolean;
+    checked?: boolean | undefined;
     projectName: string | null;
     onSelect: () => void;
+    onToggleCheck?: ((id: string, shiftKey: boolean) => void) | undefined;
 }
 
 /**
  * Tactile note card rendered inside the virtualized Notes sidebar.
  */
-export function NoteListCard({ note, selected, projectName, onSelect }: NoteListCardProps) {
+export function NoteListCard({
+    note,
+    selected,
+    checked = false,
+    projectName,
+    onSelect,
+    onToggleCheck,
+}: NoteListCardProps) {
+    const shiftKeyRef = useRef(false);
     const excerpt = note.locked ? 'Protected content' : stripHtmlToPlainText(note.content) || 'Empty note';
 
     return (
-        <div className="h-full pb-2.5">
+        <div className="flex h-full items-stretch gap-1.5 pb-2.5">
+            {onToggleCheck && !note.locked && (
+                <div className="flex items-start pt-3">
+                    <Checkbox
+                        checked={checked}
+                        aria-label={`Select note ${note.title || 'Untitled note'}`}
+                        onClick={(event) => {
+                            shiftKeyRef.current = event.shiftKey;
+                            event.stopPropagation();
+                        }}
+                        onCheckedChange={() => {
+                            const withShift = shiftKeyRef.current;
+                            shiftKeyRef.current = false;
+                            onToggleCheck(note.id, withShift);
+                        }}
+                    />
+                </div>
+            )}
             <button
                 type="button"
                 onClick={onSelect}
                 className={cn(
-                    'notes-record group relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-inset',
+                    'notes-record group relative flex h-full min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-xl border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-inset',
                     selected
                         ? 'border-primary/28 bg-card shadow-[var(--shadow-sm)] ring-1 ring-primary/12'
                         : 'border-border/60 bg-card/70 shadow-[0_1px_2px_rgb(0_0_0/0.03)] hover:border-border/90 hover:bg-card hover:shadow-[var(--shadow-xs)]',

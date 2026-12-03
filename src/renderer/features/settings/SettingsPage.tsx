@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Activity, HardDriveDownload, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
+import {
+    Activity,
+    FileText,
+    HardDriveDownload,
+    ShieldCheck,
+    SlidersHorizontal,
+    Sparkles,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type {
     AppMetadata,
@@ -15,9 +22,10 @@ import { SettingsAiTab } from './SettingsAiTab';
 import { SettingsBackupTab } from './SettingsBackupTab';
 import { SettingsGeneralTab } from './SettingsGeneralTab';
 import { SettingsSystemTab } from './SettingsSystemTab';
+import { SettingsTemplatesTab } from './SettingsTemplatesTab';
 import { SettingsVaultTab } from './SettingsVaultTab';
 
-type SectionId = 'general' | 'vault' | 'backups' | 'ai' | 'system';
+type SectionId = 'general' | 'templates' | 'vault' | 'backups' | 'ai' | 'system';
 
 type Props = {
     metadata: AppMetadata | null;
@@ -49,6 +57,7 @@ type Props = {
 
 const SETTINGS_CATEGORIES: Array<[SectionId, string, typeof SlidersHorizontal]> = [
     ['general', 'General', SlidersHorizontal],
+    ['templates', 'Templates', FileText],
     ['vault', 'Vault & Privacy', ShieldCheck],
     ['backups', 'Backups & Restore', HardDriveDownload],
     ['ai', 'Local AI', Sparkles],
@@ -143,6 +152,7 @@ export function SettingsPage(props: Props) {
                             onError={setError}
                         />
                     )}
+                    {section === 'templates' && <SettingsTemplatesTab />}
                     {section === 'vault' && (
                         <SettingsVaultTab
                             settings={props.settings}

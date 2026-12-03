@@ -223,4 +223,83 @@ export function extractReminderContextText(
     return undefined;
 }
 
+export function insertSmartDateIntoEditor(params: {
+    editor: Editor | null;
+    reference: SmartDateReference;
+    getNoteId: () => string | null;
+    syncNoteReminder: (
+        attrs: SmartDateReference,
+        dueAtIso: string | null,
+        noteText?: string,
+    ) => Promise<string | null>;
+    onReminderError: (caught: unknown) => void;
+}): void {
+    const { editor, reference, getNoteId, syncNoteReminder, onReminderError } = params;
+    if (!editor || editor.isDestroyed) return;
+    const originNoteId = getNoteId();
+    const syncToken = reference.isReminder ? createReminderSyncToken() : null;
+    const insertedAttrs = syncToken ? { ...reference, syncToken } : reference;
+    editor
+        .chain()
+        .focus()
+        .insertContent([
+            { type: 'smartDate', attrs: insertedAttrs },
+            { type: 'text', text: ' ' },
+        ])
+        .run();
+    if (reference.isReminder) {
+        const contextText = extractReminderContextText(editor);
+        const syncPromise = syncNoteReminder(
+            reference,
+            reference.isoUtc ?? computeReminderDueIso(reference.date, reference.time),
+            contextText,
+        );
+        if (syncToken) registerPendingReminderSync(syncToken, syncPromise);
+        void syncPromise
+            .then((id) => {
+                if (getNoteId() !== originNoteId) return;
+                if (syncToken && isPendingReminderSyncClaimed(syncToken)) return;
+                attachSyncedReminderId(editor, reference.date, id, reference.time, syncToken);
+            })
+            .catch(onReminderError);
+    }
+}
+
+export async function syncSmartNoteReminder(params: {
+    noteId: string | null;
+    locked: boolean;
+    noteTitle: string;
+    attrs: SmartDateReference;
+    dueAtIso: string | null;
+    noteText?: string | undefined;
+}): Promise<string | null> {
+    const { noteId, locked, noteTitle, attrs, dueAtIso, noteText } = params;
+    if (!noteId) return attrs.reminderId ?? null;
+    if (locked) throw new Error('Remove the vault lock from this note to schedule reminders.');
+    if (!dueAtIso) {
+        if (attrs.reminderId) {
+            await window.devLedger.operations
+                .updateReminder(attrs.reminderId, 'dismiss')
+                .catch(() => undefined);
+        }
+        return null;
+    }
+    if (attrs.reminderId) {
+        const updated = await window.devLedger.operations.updateReminder(
+            attrs.reminderId,
+            'reschedule',
+            dueAtIso,
+        );
+        return updated.id;
+    }
+    const contextMessage = noteText?.trim() || attrs.source || noteTitle || 'Note reminder';
+    const created = await window.devLedger.operations.createReminder(
+        'note',
+        noteId,
+        dueAtIso,
+        contextMessage,
+    );
+    return created.id;
+}
+
 export { toDateString };

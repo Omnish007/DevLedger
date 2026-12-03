@@ -113,6 +113,11 @@ export function registerOperationsHandlers(register: IpcRegistrar, context: IpcH
         z.array(z.object({ type: entityType, id: idInput })).max(200),
         (refs) => operations.resolveRecordSummaries(refs),
     );
+    register(
+        'operations:getProjectGraph',
+        z.tuple([idInput, z.number().int().min(10).max(500).optional()]),
+        ([projectId, maxNodes]) => operations.getProjectGraph(projectId, maxNodes),
+    );
     register('operations:time:listPage', z.tuple([idInput, operationsPageRequest]), ([taskId, input]) =>
         operations.listTimeEntriesPage(taskId, (input ?? {}) as PageRequest),
     );

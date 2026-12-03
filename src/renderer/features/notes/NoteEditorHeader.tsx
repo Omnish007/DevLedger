@@ -1,4 +1,14 @@
-import { BookOpen, Check, Clock3, Link2, LockKeyhole, LockOpen, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+    BookOpen,
+    Check,
+    Clock3,
+    Link2,
+    ListPlus,
+    LockKeyhole,
+    LockOpen,
+    ShieldAlert,
+    Trash2,
+} from 'lucide-react';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
 import {
     Breadcrumb,
@@ -22,6 +32,7 @@ interface NoteEditorHeaderProps {
     onProjectChange: (projectId: string) => void;
     onProjectChoice: (choice: { id: string; label: string } | null) => void;
     onOpenInspector: () => void;
+    onConvertToTask?: (() => void) | undefined;
     onLockSelected: () => void;
     onRemoveLock?: (() => void) | undefined;
     onDeleteSelected: () => void;
@@ -38,6 +49,7 @@ export function NoteEditorHeader({
     onProjectChange,
     onProjectChoice,
     onOpenInspector,
+    onConvertToTask,
     onLockSelected,
     onRemoveLock,
     onDeleteSelected,
@@ -88,6 +100,18 @@ export function NoteEditorHeader({
                     selectedLabel={projectLabel}
                     className="h-8 w-44 text-xs sm:w-56"
                 />
+                {!locked && onConvertToTask && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 px-2.5 text-xs"
+                        onClick={onConvertToTask}
+                    >
+                        <ListPlus className="size-3.5" />
+                        <span>To task</span>
+                    </Button>
+                )}
                 <Button
                     type="button"
                     size="sm"

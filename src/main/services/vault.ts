@@ -32,6 +32,7 @@ export interface ProtectedNote {
 export class VaultService {
     private masterKey: Buffer | null = null;
     private generation = 0;
+    private readonly lockListeners = new Set<() => void>();
     private readonly db: Database.Database;
     private readonly deriveKey: VaultKeyDeriver;
     constructor(db: Database.Database, deriveKey: VaultKeyDeriver = deriveArgon2Key) {
@@ -152,10 +153,24 @@ export class VaultService {
         return Buffer.from(this.requireUnlocked());
     }
 
+    onLock(listener: () => void): () => void {
+        this.lockListeners.add(listener);
+        return () => {
+            this.lockListeners.delete(listener);
+        };
+    }
+
     lock(): void {
         this.generation += 1;
         this.masterKey?.fill(0);
         this.masterKey = null;
+        for (const listener of [...this.lockListeners]) {
+            try {
+                listener();
+            } catch {
+                // Keep lock sequence resilient even if a listener fails.
+            }
+        }
     }
 
     async changePassphrase(nextPassphrase: string): Promise<void> {

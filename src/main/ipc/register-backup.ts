@@ -118,4 +118,10 @@ export function registerBackupHandlers(register: IpcRegistrar, context: IpcHandl
         workspace.setSetting('backup.offlineSameVolume', null);
         workspace.setSetting('backup.offlineLastError', null);
     });
+    register('backup:runAutomaticNow', noInput, async () => {
+        if (!dependencies.runAutomaticBackupNow) {
+            return { triggered: false, reason: 'Automatic backup manager is unavailable.' };
+        }
+        return dependencies.runAutomaticBackupNow();
+    });
 }

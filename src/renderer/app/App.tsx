@@ -35,6 +35,9 @@ export function App() {
                     onSave={async (input) => {
                         await window.devLedger.capture.save(input);
                     }}
+                    onSaveTask={async (input) => {
+                        await window.devLedger.capture.saveTask(input);
+                    }}
                 />
                 <Sonner position="bottom-right" theme={session.isDarkTheme ? 'dark' : 'light'} />
             </Suspense>
@@ -67,6 +70,15 @@ export function App() {
                         toast.error(friendlyError(e, 'Sidebar preference could not be saved.')),
                     );
             }}
+            activeTimer={session.activeTimer}
+            vaultStatus={session.vaultStatus}
+            settings={session.settings}
+            onRefreshAll={session.refreshAll}
+            onThemeUpdated={(nextTheme) =>
+                session.setSettings((current) => ({ ...current, theme: nextTheme }))
+            }
+            onVaultStatusChange={session.setVaultStatus}
+            onActiveTimerChange={session.setActiveTimer}
         >
             {session.loading ? (
                 <div className="grid h-full place-items-center text-sm text-muted-foreground">

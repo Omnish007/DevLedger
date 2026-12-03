@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, FileText, FolderKanban, ListTodo, NotebookPen, Users } from 'lucide-react';
+import { ArrowUpRight, FileText, FolderKanban, ListTodo, Network, NotebookPen, Users } from 'lucide-react';
 import type {
     ContactRecord,
     DocumentRecord,
@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RecordConnectionsPanel } from '@/components/shared/RecordConnectionsPanel';
 import { formatDate, friendlyError } from '@/lib/utils';
 import { TASK_STATUS_LABEL, TASK_STATUS_VARIANT } from '@/features/tasks/task-metadata';
+import { ProjectKnowledgeGraph } from './ProjectKnowledgeGraph';
 
 interface ProjectDetailSheetProps {
     project: ProjectRecord | null;
@@ -31,7 +32,7 @@ export function ProjectDetailSheet({
     onStatusChange,
     onNavigate,
 }: ProjectDetailSheetProps) {
-    const [tab, setTab] = useState<'tasks' | 'notes' | 'documents' | 'contacts' | 'links'>('tasks');
+    const [tab, setTab] = useState<'tasks' | 'notes' | 'documents' | 'contacts' | 'links' | 'graph'>('tasks');
     const [tasks, setTasks] = useState<TaskRecord[]>([]);
     const [notes, setNotes] = useState<NoteRecord[]>([]);
     const [documents, setDocuments] = useState<DocumentRecord[]>([]);
@@ -153,6 +154,10 @@ export function ProjectDetailSheet({
                                 </TabsTrigger>
                                 <TabsTrigger value="links" className="text-xs">
                                     Connections
+                                </TabsTrigger>
+                                <TabsTrigger value="graph" className="gap-1 text-xs">
+                                    <Network className="size-3" />
+                                    Knowledge Graph
                                 </TabsTrigger>
                             </TabsList>
 
@@ -342,6 +347,10 @@ export function ProjectDetailSheet({
                                     entityId={project.id}
                                     onNavigate={jump}
                                 />
+                            </TabsContent>
+
+                            <TabsContent value="graph">
+                                <ProjectKnowledgeGraph projectId={project.id} onNavigate={jump} />
                             </TabsContent>
                         </Tabs>
                     </div>

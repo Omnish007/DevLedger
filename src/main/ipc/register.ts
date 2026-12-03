@@ -1,4 +1,4 @@
-import { safeStorage } from 'electron';
+import { clipboard, safeStorage } from 'electron';
 import type { BackgroundJobRunner } from '../services/background-jobs.ts';
 import { WorkspaceService } from '../services/workspace.ts';
 import { DocumentStorageService } from '../services/storage.ts';
@@ -15,6 +15,7 @@ import {
     rebuildLocalSearchIndexes,
 } from '../services/maintenance-jobs.ts';
 import { NotificationInboxService } from '../services/notification-inbox.ts';
+import { SecretBlockService } from '../services/secret-blocks.ts';
 import { VaultDeviceKeyStore } from '../services/vault-device-key.ts';
 import type { IpcDependencies, IpcHandlerContext } from './contracts.ts';
 import { createIpcRegistrar } from './handler.ts';
@@ -22,6 +23,7 @@ import { registerWorkspaceHandlers } from './register-workspace.ts';
 import { registerBackupHandlers } from './register-backup.ts';
 import { registerDocumentHandlers } from './register-documents.ts';
 import { registerOperationsHandlers } from './register-operations.ts';
+import { registerSecretBlockHandlers } from './register-secret-blocks.ts';
 import { registerAiHandlers } from './register-ai.ts';
 
 export type { IpcDependencies } from './contracts.ts';
@@ -32,6 +34,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     vaultDeviceKeyStore: VaultDeviceKeyStore;
     documents: DocumentStorageService;
     jobs: BackgroundJobRunner;
+    secretBlocks: SecretBlockService;
 } {
     const workspace = new WorkspaceService(dependencies.db);
     const vault = new VaultService(dependencies.db);
@@ -39,6 +42,10 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     const documents = new DocumentStorageService(dependencies.db, dependencies.dataDirectory, () =>
         vault.copyEncryptionKey(),
     );
+    const secretBlocks = new SecretBlockService(dependencies.db, vault, clipboard);
+    vault.onLock(() => {
+        secretBlocks.onVaultLocked();
+    });
     const backups = new BackupService(dependencies.db, dependencies.dataDirectory);
     const operations = new WorkspaceOperationsService(dependencies.db);
     const notifications = new NotificationInboxService(dependencies.db);
@@ -106,12 +113,14 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
         notifications,
         jobs,
         ollama,
+        secretBlocks,
     };
     const register = createIpcRegistrar();
     registerWorkspaceHandlers(register, context);
     registerBackupHandlers(register, context);
     registerDocumentHandlers(register, context);
     registerOperationsHandlers(register, context);
+    registerSecretBlockHandlers(register, context);
     registerAiHandlers(register, context);
-    return { workspace, vault, vaultDeviceKeyStore, documents, jobs };
+    return { workspace, vault, vaultDeviceKeyStore, documents, jobs, secretBlocks };
 }

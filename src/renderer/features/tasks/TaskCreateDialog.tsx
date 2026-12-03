@@ -42,8 +42,8 @@ export function TaskCreateDialog({
                 if (!next) onClose();
             }}
         >
-            <DialogContent className="w-[min(94vw,660px)] gap-0 overflow-hidden rounded-xl p-0">
-                <DialogHeader className="border-b border-border/75 bg-surface-subtle/35 px-6 py-4 pr-12">
+            <DialogContent className="flex max-h-[88vh] w-[min(94vw,660px)] flex-col gap-0 overflow-hidden rounded-xl p-0">
+                <DialogHeader className="shrink-0 border-b border-border/75 bg-surface-subtle/35 px-6 py-4 pr-12">
                     <div className="flex items-center gap-3">
                         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
                             <ListPlus className="size-4.5" aria-hidden="true" />
@@ -55,8 +55,8 @@ export function TaskCreateDialog({
                     </div>
                 </DialogHeader>
 
-                <form onSubmit={onSubmit} noValidate>
-                    <div className="space-y-5 px-6 py-5">
+                <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
                         <TaskTextFields
                             autoFocusTitle
                             titleProps={form.register('title')}

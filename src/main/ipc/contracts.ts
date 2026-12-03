@@ -1,6 +1,7 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type Database from 'better-sqlite3';
 import type { ZodType } from 'zod';
+import type { WorkspaceMutationTopic } from '../../shared/contracts.js';
 import type { WorkspaceService } from '../services/workspace.ts';
 import type { DocumentStorageService } from '../services/storage.ts';
 import type { VaultService } from '../services/vault.ts';
@@ -9,6 +10,7 @@ import type { WorkspaceOperationsService } from '../services/operations.ts';
 import type { BackgroundJobRunner } from '../services/background-jobs.ts';
 import type { OllamaService } from '../services/ollama.ts';
 import type { InboxNotification, NotificationInboxService } from '../services/notification-inbox.ts';
+import type { SecretBlockService } from '../services/secret-blocks.ts';
 import type { VaultDeviceKeyStore } from '../services/vault-device-key.ts';
 
 export interface IpcDependencies {
@@ -20,6 +22,8 @@ export interface IpcDependencies {
     onRemindersChanged?: () => void;
     onDeliverDueReminders?: () => Promise<InboxNotification[]>;
     onDispatchNotifications?: (items: InboxNotification[]) => boolean;
+    onWorkspaceMutated?: (topics: WorkspaceMutationTopic[]) => void;
+    runAutomaticBackupNow?: () => Promise<{ triggered: boolean; reason?: string }>;
 }
 
 export type IpcRegistrar = <T>(
@@ -39,4 +43,5 @@ export interface IpcHandlerContext {
     notifications: NotificationInboxService;
     jobs: BackgroundJobRunner;
     ollama: OllamaService;
+    secretBlocks: SecretBlockService;
 }

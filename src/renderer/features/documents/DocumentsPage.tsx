@@ -1,6 +1,18 @@
 import { useCallback, useDeferredValue, useEffect, useState } from 'react';
-import { AlertCircle, ArrowUpRight, FileText, FolderOpen, Plus, RefreshCw } from 'lucide-react';
+import {
+    AlertCircle,
+    Archive,
+    ArrowUpRight,
+    FileText,
+    FolderOpen,
+    Plus,
+    RefreshCw,
+    Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import type { DocumentRecord, WorkspaceNavigationTarget } from '@shared/contracts';
+import { BulkActionBar } from '@/components/shared/BulkActionBar';
+import { useConfirm } from '@/components/shared/confirm-context';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageControls } from '@/components/shared/PageControls';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
@@ -9,6 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useInitialProjectFilter } from '@/hooks/useInitialProjectFilter';
+import { useMultiSelect } from '@/hooks/useMultiSelect';
 import { usePaginatedFetch } from '@/hooks/usePaginatedFetch';
 import { useProjectNames } from '@/hooks/useProjectNames';
 import { formatBytes, formatDate, friendlyError } from '@/lib/utils';
@@ -51,12 +64,15 @@ export function DocumentsPage({
     onNavigateTarget,
     refresh,
 }: Props) {
+    const confirm = useConfirm();
+    const selection = useMultiSelect();
     const { projectId, setProjectId, offset, setOffset } = useInitialProjectFilter(
         initialProjectId,
         'all',
         onConsumeFocus,
     );
     const [query, setQuery] = useState('');
+    const [showArchived, setShowArchived] = useState(false);
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState('');
     const [noticeIsError, setNoticeIsError] = useState(false);
@@ -70,8 +86,9 @@ export function DocumentsPage({
                 offset: requestedOffset,
                 query: deferredQuery,
                 projectId: projectId === 'all' ? null : projectId,
+                includeArchived: showArchived,
             }),
-        [deferredQuery, projectId],
+        [deferredQuery, projectId, showArchived],
     );
 
     const {
@@ -99,6 +116,27 @@ export function DocumentsPage({
             await onOpen(id);
         } catch (caught) {
             setNotice(friendlyError(caught, 'Document could not be opened.'));
+            setNoticeIsError(true);
+        }
+    }
+
+    async function removeDocument(doc: DocumentRecord) {
+        if (
+            !(await confirm({
+                title: 'Move document to trash?',
+                description: `Move "${doc.title}" to Trash? The underlying file will remain until permanently deleted.`,
+                confirmLabel: 'Move to trash',
+                destructive: true,
+            }))
+        ) {
+            return;
+        }
+        try {
+            await window.devLedger.documents.remove(doc.id);
+            toast.success('Document moved to trash');
+            await Promise.all([refresh(), loadPage()]);
+        } catch (caught) {
+            setNotice(friendlyError(caught, 'Document could not be moved to trash.'));
             setNoticeIsError(true);
         }
     }
@@ -186,6 +224,19 @@ export function DocumentsPage({
                     className="w-48"
                 />
                 <Button
+                    type="button"
+                    size="sm"
+                    variant={showArchived ? 'secondary' : 'outline'}
+                    className="h-9 gap-1.5 text-xs"
+                    onClick={() => {
+                        setOffset(0);
+                        setShowArchived((prev) => !prev);
+                    }}
+                >
+                    <Archive className="size-3.5" />
+                    {showArchived ? 'Showing archived' : 'Show archived'}
+                </Button>
+                <Button
                     variant="outline"
                     size="icon"
                     onClick={() => {
@@ -204,6 +255,23 @@ export function DocumentsPage({
                     <RefreshCw className="size-3.5" />
                 </Button>
             </div>
+            <BulkActionBar
+                entityKind="document"
+                selectedIds={selection.selectedIds}
+                visibleIds={visible.map((doc) => doc.id)}
+                showingArchived={showArchived}
+                onSelectAll={() => selection.selectAll(visible.map((doc) => doc.id))}
+                onClear={selection.clear}
+                onExecuted={async (result) => {
+                    selection.clear();
+                    toast.success(result.summary);
+                    await Promise.all([refresh(), loadPage()]);
+                }}
+                onError={(message) => {
+                    setNotice(message);
+                    setNoticeIsError(true);
+                }}
+            />
             {(pageError || notice) && (
                 <div
                     role={pageError || noticeIsError ? 'alert' : 'status'}
@@ -216,8 +284,8 @@ export function DocumentsPage({
 
             <div className="workspace-surface overflow-x-auto">
                 {pageLoading || visible.length > 0 ? (
-                    <div className="min-w-[780px]">
-                        <div className="grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_84px] gap-3 border-b border-border bg-surface-subtle px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <div className="min-w-[820px]">
+                        <div className="grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_116px] gap-3 border-b border-border bg-surface-subtle px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             <span>Document</span>
                             <span>Project</span>
                             <span>Size</span>
@@ -233,9 +301,20 @@ export function DocumentsPage({
                             visible.map((doc) => (
                                 <div
                                     key={doc.id}
-                                    className="document-row grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_84px] items-center gap-3 border-b border-border px-4 py-2.5 last:border-0"
+                                    className="document-row grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_116px] items-center gap-3 border-b border-border px-4 py-2.5 last:border-0"
                                 >
                                     <div className="flex min-w-0 items-center gap-2.5">
+                                        <Checkbox
+                                            checked={selection.selectedSet.has(doc.id)}
+                                            aria-label={`Select document ${doc.title}`}
+                                            onCheckedChange={() =>
+                                                selection.toggleOne(
+                                                    doc.id,
+                                                    false,
+                                                    visible.map((item) => item.id),
+                                                )
+                                            }
+                                        />
                                         <FileText className="size-4 shrink-0 text-muted-foreground" />
                                         <div className="min-w-0">
                                             <button
@@ -277,16 +356,27 @@ export function DocumentsPage({
                                     <span className="text-xs text-muted-foreground">
                                         {formatDate(doc.createdAt)}
                                     </span>
-                                    <div className="text-right">
+                                    <div className="flex items-center justify-end gap-1">
                                         <Button
                                             type="button"
                                             variant="ghost"
                                             size="sm"
-                                            className="h-8 px-2.5 text-xs"
+                                            className="h-8 px-2 text-xs"
                                             disabled={doc.encrypted && !vaultUnlocked}
                                             onClick={() => void openDocument(doc.id)}
                                         >
                                             Open <ArrowUpRight className="size-3.5" />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-8 text-muted-foreground hover:text-danger"
+                                            aria-label={`Move ${doc.title} to trash`}
+                                            title="Move to trash"
+                                            onClick={() => void removeDocument(doc)}
+                                        >
+                                            <Trash2 className="size-3.5" />
                                         </Button>
                                     </div>
                                 </div>

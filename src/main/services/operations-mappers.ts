@@ -19,7 +19,19 @@ export function assertEntityExists(db: Database.Database, type: string, id: stri
     }
 }
 
+function parseLinkMetadata(raw: unknown): Record<string, unknown> | undefined {
+    if (typeof raw !== 'string' || !raw.trim()) return undefined;
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+        return parsed as Record<string, unknown>;
+    } catch {
+        return undefined;
+    }
+}
+
 export function mapLink(row: Record<string, unknown>, direction: 'outgoing' | 'incoming'): EntityLinkRecord {
+    const metadata = parseLinkMetadata(row['metadata_json']);
     return {
         id: String(row['id']),
         sourceType: row['source_type'] as EntityType,
@@ -29,6 +41,7 @@ export function mapLink(row: Record<string, unknown>, direction: 'outgoing' | 'i
         relationship: String(row['relationship']),
         createdAt: String(row['created_at']),
         direction,
+        ...(metadata ? { metadata } : {}),
     };
 }
 

@@ -29,13 +29,41 @@ export interface PageResult<T> {
 export type EntityType = 'project' | 'note' | 'task' | 'document' | 'contact';
 
 export type WorkspaceViewId =
-    'dashboard' | 'projects' | 'notes' | 'tasks' | 'documents' | 'contacts' | 'search' | 'settings';
+    'dashboard' | 'projects' | 'notes' | 'tasks' | 'documents' | 'contacts' | 'trash' | 'search' | 'settings';
+
+export type WorkspaceMutationTopic =
+    | 'project'
+    | 'task'
+    | 'note'
+    | 'document'
+    | 'contact'
+    | 'vault'
+    | 'timer'
+    | 'template'
+    | 'trash'
+    | 'tag'
+    | 'link'
+    | 'settings';
 
 export interface WorkspaceNavigationTarget {
     view: WorkspaceViewId;
     recordId?: string;
     projectId?: string | null;
     tag?: string;
+    action?: 'new-task' | 'new-note' | undefined;
+}
+
+export interface BulkFailureItem {
+    id: string;
+    title?: string | undefined;
+    reason: string;
+}
+
+export interface BulkActionResult {
+    requested: number;
+    succeededIds: string[];
+    failed: BulkFailureItem[];
+    summary: string;
 }
 
 export interface RecordSummary {

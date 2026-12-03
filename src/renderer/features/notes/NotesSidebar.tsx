@@ -1,5 +1,6 @@
-import { BookOpen, FolderKanban, Plus, Search, X } from 'lucide-react';
-import type { NoteRecord } from '@shared/contracts';
+import { Archive, BookOpen, FolderKanban, Plus, Search, X } from 'lucide-react';
+import type { BulkActionResult, NoteRecord } from '@shared/contracts';
+import { BulkActionBar } from '@/components/shared/BulkActionBar';
 import { PageControls } from '@/components/shared/PageControls';
 import { VirtualList } from '@/components/shared/VirtualList';
 import { Button } from '@/components/ui/button';
@@ -15,10 +16,18 @@ interface NotesSidebarProps {
     pageSize: number;
     loading: boolean;
     selectedId: string | null;
+    checkedIds?: string[] | undefined;
+    showArchived?: boolean | undefined;
     filter: string;
     filterProjectId: string;
     projectNames: Record<string, string>;
     onCreateNote: () => void;
+    onToggleArchived?: (() => void) | undefined;
+    onToggleCheck?: ((id: string, shiftKey: boolean) => void) | undefined;
+    onSelectAllVisible?: (() => void) | undefined;
+    onClearChecks?: (() => void) | undefined;
+    onBulkExecuted?: ((result: BulkActionResult) => Promise<void>) | undefined;
+    onBulkError?: ((message: string) => void) | undefined;
     onFilterChange: (next: string) => void;
     onClearProjectFilter: () => void;
     onSelectNote: (id: string) => void;
@@ -35,15 +44,24 @@ export function NotesSidebar({
     pageSize,
     loading,
     selectedId,
+    checkedIds = [],
+    showArchived = false,
     filter,
     filterProjectId,
     projectNames,
     onCreateNote,
+    onToggleArchived,
+    onToggleCheck,
+    onSelectAllVisible,
+    onClearChecks,
+    onBulkExecuted,
+    onBulkError,
     onFilterChange,
     onClearProjectFilter,
     onSelectNote,
     onPageChange,
 }: NotesSidebarProps) {
+    const visibleUnlockedIds = notes.filter((n) => !n.locked).map((n) => n.id);
     return (
         <aside className="notes-sidebar flex h-full w-full min-h-0 flex-col border-r border-border">
             <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3.5">
@@ -55,16 +73,30 @@ export function NotesSidebar({
                         </span>
                     </div>
                 </div>
-                <Button
-                    size="icon"
-                    variant="outline"
-                    className="size-8 shrink-0 rounded-lg border-border/80 bg-card/90 shadow-[var(--shadow-xs)] hover:bg-surface-hover"
-                    onClick={onCreateNote}
-                    aria-label="Create note"
-                    title="Create note"
-                >
-                    <Plus className="size-4 text-primary" aria-hidden="true" />
-                </Button>
+                <div className="flex items-center gap-1.5">
+                    {onToggleArchived && (
+                        <Button
+                            size="icon"
+                            variant={showArchived ? 'secondary' : 'ghost'}
+                            className="size-8 shrink-0 rounded-lg"
+                            onClick={onToggleArchived}
+                            aria-label={showArchived ? 'Hide archived notes' : 'Show archived notes'}
+                            title={showArchived ? 'Showing archived notes' : 'Show archived notes'}
+                        >
+                            <Archive className="size-3.5" aria-hidden="true" />
+                        </Button>
+                    )}
+                    <Button
+                        size="icon"
+                        variant="outline"
+                        className="size-8 shrink-0 rounded-lg border-border/80 bg-card/90 shadow-[var(--shadow-xs)] hover:bg-surface-hover"
+                        onClick={onCreateNote}
+                        aria-label="Create note"
+                        title="Create note"
+                    >
+                        <Plus className="size-4 text-primary" aria-hidden="true" />
+                    </Button>
+                </div>
             </div>
             <div className="space-y-2 border-b border-border/50 px-3.5 py-2.5">
                 <div className="relative">
@@ -106,6 +138,21 @@ export function NotesSidebar({
                     </div>
                 )}
             </div>
+            {checkedIds.length > 0 && onSelectAllVisible && onClearChecks && onBulkExecuted && (
+                <div className="border-b border-border/60 px-3 py-2">
+                    <BulkActionBar
+                        compact
+                        entityKind="note"
+                        selectedIds={checkedIds}
+                        visibleIds={visibleUnlockedIds}
+                        showingArchived={showArchived}
+                        onSelectAll={onSelectAllVisible}
+                        onClear={onClearChecks}
+                        onExecuted={onBulkExecuted}
+                        onError={(msg) => onBulkError?.(msg)}
+                    />
+                </div>
+            )}
             {loading ? (
                 <p className="py-8 text-center text-xs text-muted-foreground">Loading notes…</p>
             ) : (
@@ -125,8 +172,10 @@ export function NotesSidebar({
                         <NoteListCard
                             note={note}
                             selected={selectedId === note.id}
+                            checked={checkedIds.includes(note.id)}
                             projectName={note.projectId ? (projectNames[note.projectId] ?? 'Project') : null}
                             onSelect={() => onSelectNote(note.id)}
+                            onToggleCheck={onToggleCheck}
                         />
                     )}
                 />

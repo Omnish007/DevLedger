@@ -7,12 +7,14 @@ import type {
     VaultStatus,
 } from './ai-vault.ts';
 import type {
+    BulkActionResult,
     EntityType,
     PageRequest,
     PageResult,
     ProjectStatus,
     RecordSummary,
     TaskStatus,
+    WorkspaceMutationTopic,
     WorkspaceNavigationTarget,
 } from './common.ts';
 import type {
@@ -21,14 +23,23 @@ import type {
     EntityLinkRecord,
     NotificationDeliveryPayload,
     NotificationRecord,
+    ProjectGraphData,
     ReminderRecord,
+    SecretBlockKind,
+    SecretBlockRevealResult,
+    SecretBlockSummary,
+    SecretCopyResult,
     TagRecord,
     TaskBlockerRecord,
     TimeEntryRecord,
+    TrashItemRecord,
 } from './operations.ts';
 import type {
     ActiveTimerRecord,
     AppMetadata,
+    BulkDocumentAction,
+    BulkNoteAction,
+    BulkTaskAction,
     ContactInput,
     ContactRecord,
     DashboardSummary,
@@ -36,12 +47,16 @@ import type {
     ImportResult,
     NoteInput,
     NoteRecord,
+    NoteTemplateInput,
+    NoteTemplateRecord,
     ProjectImportResult,
     ProjectInput,
     ProjectRecord,
     ProtectedNoteRecord,
     SearchInput,
     SearchResult,
+    TaskFromNoteInput,
+    TaskFromNoteResult,
     TaskInput,
     TaskRecord,
     TaskRelationSummary,
@@ -84,6 +99,33 @@ export interface DevLedgerApi {
         create(input: NoteInput): Promise<NoteRecord>;
         update(id: string, input: Partial<NoteInput>): Promise<NoteRecord>;
         remove(id: string): Promise<void>;
+        secrets: {
+            list(noteId: string): Promise<SecretBlockSummary[]>;
+            create(input: {
+                noteId: string;
+                label: string;
+                kind: SecretBlockKind;
+                plaintext: string;
+            }): Promise<SecretBlockSummary>;
+            reveal(blockId: string): Promise<SecretBlockRevealResult>;
+            update(
+                blockId: string,
+                input: {
+                    label?: string | undefined;
+                    kind?: SecretBlockKind | undefined;
+                    plaintext?: string | undefined;
+                },
+            ): Promise<SecretBlockSummary>;
+            copy(blockId: string): Promise<SecretCopyResult>;
+            remove(blockId: string): Promise<void>;
+            renderMarkdown(noteId: string, markdown: string): Promise<string>;
+        };
+    };
+    templates: {
+        list(): Promise<NoteTemplateRecord[]>;
+        create(input: NoteTemplateInput): Promise<NoteTemplateRecord>;
+        update(id: string, input: Partial<NoteTemplateInput>): Promise<NoteTemplateRecord>;
+        remove(id: string): Promise<void>;
     };
     tasks: {
         listPage(input?: PageRequest): Promise<PageResult<TaskRecord>>;
@@ -91,6 +133,7 @@ export interface DevLedgerApi {
         getTitles(ids: string[]): Promise<Record<string, string>>;
         relationSummaries(ids: string[]): Promise<Record<string, TaskRelationSummary>>;
         create(input: TaskInput): Promise<TaskRecord>;
+        createFromNote(input: TaskFromNoteInput): Promise<TaskFromNoteResult>;
         update(
             id: string,
             input: Partial<TaskInput> & { status?: TaskStatus | undefined },
@@ -109,6 +152,20 @@ export interface DevLedgerApi {
         listPage(input?: PageRequest): Promise<PageResult<DocumentRecord>>;
         import(projectId?: string | null, protectWithVault?: boolean): Promise<ImportResult | null>;
         open(id: string): Promise<void>;
+        remove(id: string): Promise<void>;
+    };
+    bulk: {
+        tasks(ids: string[], action: BulkTaskAction): Promise<BulkActionResult>;
+        notes(ids: string[], action: BulkNoteAction): Promise<BulkActionResult>;
+        documents(ids: string[], action: BulkDocumentAction): Promise<BulkActionResult>;
+    };
+    trash: {
+        listPage(
+            input?: PageRequest & { entityType?: EntityType | undefined },
+        ): Promise<PageResult<TrashItemRecord>>;
+        restore(entityType: EntityType, entityId: string, targetProjectId?: string | null): Promise<void>;
+        purge(entityType: EntityType, entityId: string): Promise<void>;
+        empty(): Promise<{ purgedCount: number }>;
     };
     search: { query(input: SearchInput): Promise<SearchResult[]> };
     ai: {
@@ -121,7 +178,14 @@ export interface DevLedgerApi {
         clearSummaryCache(): Promise<{ deletedSummaries: number }>;
         hybridSearch(query: string, projectId?: string | null): Promise<SearchResult[]>;
     };
-    capture: { save(input: NoteInput): Promise<NoteRecord>; open(): Promise<void> };
+    capture: {
+        save(input: NoteInput): Promise<NoteRecord>;
+        saveTask(input: TaskInput & { startTimer?: boolean | undefined }): Promise<TaskRecord>;
+        open(): Promise<void>;
+    };
+    events: {
+        onWorkspaceMutated(handler: (topics: WorkspaceMutationTopic[]) => void): () => void;
+    };
     settings: { getAll(): Promise<Record<string, unknown>>; set(key: string, value: unknown): Promise<void> };
     vault: {
         status(): Promise<VaultStatus>;
@@ -143,6 +207,7 @@ export interface DevLedgerApi {
         clearExternalDestination(): Promise<void>;
         chooseOfflineDestination(): Promise<{ directory: string; sameVolume: boolean } | null>;
         clearOfflineDestination(): Promise<void>;
+        runAutomaticNow(): Promise<{ triggered: boolean; reason?: string | undefined }>;
     };
     notifications: {
         list(
@@ -221,6 +286,7 @@ export interface DevLedgerApi {
         resolveRecordSummaries(
             refs: Array<{ type: EntityType; id: string }>,
         ): Promise<Record<string, RecordSummary>>;
+        getProjectGraph(projectId: string, maxNodes?: number): Promise<ProjectGraphData>;
         listTimeEntriesPage(taskId: string, input?: PageRequest): Promise<PageResult<TimeEntryRecord>>;
         addManualTimeEntry(
             taskId: string,

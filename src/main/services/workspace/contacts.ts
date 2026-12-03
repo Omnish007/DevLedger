@@ -3,6 +3,7 @@ import type { ContactInput, ContactRecord, PageRequest, PageResult } from '../..
 import { escapeLikeQuery, normalizePage } from '../../../domain/pagination.ts';
 import { safeFtsQuery } from '../../../domain/validation.ts';
 import { WorkspaceBase } from './base.ts';
+import { upsertEntityTrashEntry } from './trash-helpers.ts';
 
 import { nowIso, parseContactAttributes, normalizeContactAttributes } from './base.ts';
 
@@ -194,10 +195,29 @@ export class WorkspaceContactsService extends WorkspaceBase {
 
     removeContact(id: string): void {
         const now = nowIso();
-        const result = this.db
-            .prepare('UPDATE contacts SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL')
-            .run(now, now, id);
-        if (result.changes !== 1) throw new Error('Contact not found.');
-        this.addActivity('contact', id, 'deleted', 'Moved contact to trash');
+        const tx = this.db.transaction(() => {
+            const row = this.db
+                .prepare('SELECT id, name FROM contacts WHERE id = ? AND deleted_at IS NULL')
+                .get(id) as { id: string; name: string } | undefined;
+            if (!row) throw new Error('Contact not found.');
+            const link = this.db
+                .prepare('SELECT project_id FROM project_contacts WHERE contact_id = ? LIMIT 1')
+                .get(id) as { project_id: string } | undefined;
+            const result = this.db
+                .prepare(
+                    'UPDATE contacts SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+                )
+                .run(now, now, id);
+            if (result.changes !== 1) throw new Error('Contact not found.');
+            upsertEntityTrashEntry(this.db, {
+                entityType: 'contact',
+                entityId: id,
+                title: row.name,
+                projectId: link?.project_id ?? null,
+                deletedAt: now,
+            });
+            this.addActivity('contact', id, 'deleted', 'Moved contact to trash');
+        });
+        tx.immediate();
     }
 }

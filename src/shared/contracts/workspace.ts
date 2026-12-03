@@ -1,5 +1,5 @@
 import type { DocumentStatus, ProjectStatus, ProjectType, TaskPriority, TaskStatus } from './common.ts';
-import type { ActivityRecord, ReminderRecord } from './operations.ts';
+import type { ActivityRecord, EntityLinkRecord, ReminderRecord } from './operations.ts';
 
 export interface ContactRecord {
     id: string;
@@ -73,6 +73,7 @@ export interface NoteRecord {
     createdAt: string;
     updatedAt: string;
     locked: boolean;
+    archivedAt?: string | null | undefined;
 }
 
 export interface TaskRecord {
@@ -88,6 +89,7 @@ export interface TaskRecord {
     estimateMinutes: number | null;
     createdAt: string;
     updatedAt: string;
+    archivedAt?: string | null | undefined;
 }
 
 export interface DocumentRecord {
@@ -103,7 +105,67 @@ export interface DocumentRecord {
     extractedText: string;
     extractionError: string | null;
     encrypted: boolean;
+    archivedAt?: string | null | undefined;
 }
+
+export interface NoteTemplateInput {
+    name: string;
+    category?: string | undefined;
+    description?: string | undefined;
+    contentMarkdown: string;
+}
+
+export interface NoteTemplateRecord {
+    id: string;
+    name: string;
+    category: string;
+    description: string;
+    contentMarkdown: string;
+    keywords: string[];
+    builtIn: boolean;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface TaskFromNoteInput {
+    noteId: string;
+    projectId: string;
+    title: string;
+    description?: string | undefined;
+    priority?: TaskPriority | undefined;
+    dueDate?: string | null | undefined;
+    sourceBlockId?: string | undefined;
+    sourceSnippet?: string | undefined;
+    allowDuplicate?: boolean | undefined;
+}
+
+export interface TaskFromNoteResult {
+    task: TaskRecord;
+    link: EntityLinkRecord;
+    duplicateOfTaskId?: string | undefined;
+}
+
+export type BulkTaskAction =
+    | { type: 'status'; status: TaskStatus }
+    | { type: 'move_project'; projectId: string }
+    | { type: 'add_tag'; tagId: string }
+    | { type: 'remove_tag'; tagId: string }
+    | { type: 'archive'; archived: boolean }
+    | { type: 'delete' };
+
+export type BulkNoteAction =
+    | { type: 'move_project'; projectId: string | null }
+    | { type: 'add_tag'; tagId: string }
+    | { type: 'remove_tag'; tagId: string }
+    | { type: 'archive'; archived: boolean }
+    | { type: 'delete' };
+
+export type BulkDocumentAction =
+    | { type: 'move_project'; projectId: string | null }
+    | { type: 'add_tag'; tagId: string }
+    | { type: 'remove_tag'; tagId: string }
+    | { type: 'archive'; archived: boolean }
+    | { type: 'delete' };
 
 export interface SearchResult {
     id: string;

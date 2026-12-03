@@ -44,6 +44,21 @@ const api: DevLedgerApi = {
         create: (input) => invoke('notes:create', input),
         update: (id, input) => invoke('notes:update', [id, input]),
         remove: (id) => invoke('notes:remove', id),
+        secrets: {
+            list: (noteId) => invoke('notes:secrets:list', noteId),
+            create: (input) => invoke('notes:secrets:create', input),
+            reveal: (blockId) => invoke('notes:secrets:reveal', blockId),
+            update: (blockId, input) => invoke('notes:secrets:update', [blockId, input]),
+            copy: (blockId) => invoke('notes:secrets:copy', blockId),
+            remove: (blockId) => invoke('notes:secrets:remove', blockId),
+            renderMarkdown: (noteId, markdown) => invoke('notes:secrets:renderMarkdown', [noteId, markdown]),
+        },
+    },
+    templates: {
+        list: () => invoke('templates:list'),
+        create: (input) => invoke('templates:create', input),
+        update: (id, input) => invoke('templates:update', [id, input]),
+        remove: (id) => invoke('templates:remove', id),
     },
     tasks: {
         listPage: (input) => invoke('tasks:listPage', input ?? {}),
@@ -51,6 +66,7 @@ const api: DevLedgerApi = {
         getTitles: (ids) => invoke('tasks:getTitles', ids),
         relationSummaries: (ids) => invoke('tasks:relationSummaries', ids),
         create: (input) => invoke('tasks:create', input),
+        createFromNote: (input) => invoke('tasks:createFromNote', input),
         update: (id, input) => invoke('tasks:update', [id, input]),
         remove: (id) => invoke('tasks:remove', id),
         startTimer: (taskId) => invoke('tasks:startTimer', taskId),
@@ -64,6 +80,19 @@ const api: DevLedgerApi = {
         import: (projectId, protectWithVault = false) =>
             invoke('documents:import', [projectId ?? null, protectWithVault]),
         open: (id) => invoke('documents:open', id),
+        remove: (id) => invoke('documents:remove', id),
+    },
+    bulk: {
+        tasks: (ids, action) => invoke('bulk:tasks', [ids, action]),
+        notes: (ids, action) => invoke('bulk:notes', [ids, action]),
+        documents: (ids, action) => invoke('bulk:documents', [ids, action]),
+    },
+    trash: {
+        listPage: (input) => invoke('trash:listPage', input ?? {}),
+        restore: (entityType, entityId, targetProjectId) =>
+            invoke('trash:restore', [entityType, entityId, targetProjectId]),
+        purge: (entityType, entityId) => invoke('trash:purge', [entityType, entityId]),
+        empty: () => invoke('trash:empty'),
     },
     search: { query: (input) => invoke('search:query', input) },
     ai: {
@@ -78,7 +107,15 @@ const api: DevLedgerApi = {
     },
     capture: {
         save: (input) => invoke('capture:save', input),
+        saveTask: (input) => invoke('capture:saveTask', input),
         open: () => invoke('capture:open'),
+    },
+    events: {
+        onWorkspaceMutated: (handler) => {
+            const listener = (_event: unknown, topics: Parameters<typeof handler>[0]) => handler(topics);
+            ipcRenderer.on('workspace:mutated', listener);
+            return () => ipcRenderer.removeListener('workspace:mutated', listener);
+        },
     },
     vault: {
         status: () => invoke('vault:status'),
@@ -108,6 +145,7 @@ const api: DevLedgerApi = {
         clearExternalDestination: () => invoke('backup:clearExternalDestination'),
         chooseOfflineDestination: () => invoke('backup:chooseOfflineDestination'),
         clearOfflineDestination: () => invoke('backup:clearOfflineDestination'),
+        runAutomaticNow: () => invoke('backup:runAutomaticNow'),
     },
     notifications: {
         list: (filter = 'all', limit = 100, before) => invoke('notifications:list', [filter, limit, before]),
@@ -155,6 +193,7 @@ const api: DevLedgerApi = {
         updateReminder: (id, action, dueAt, snoozeMinutes) =>
             invoke('operations:reminders:update', [id, action, dueAt, snoozeMinutes]),
         resolveRecordSummaries: (refs) => invoke('operations:records:summaries', refs),
+        getProjectGraph: (projectId, maxNodes) => invoke('operations:getProjectGraph', [projectId, maxNodes]),
         listTimeEntriesPage: (taskId, input) => invoke('operations:time:listPage', [taskId, input]),
         addManualTimeEntry: (taskId, startedAt, endedAt, note) =>
             invoke('operations:time:add', [taskId, startedAt, endedAt, note]),

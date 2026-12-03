@@ -11,6 +11,7 @@ export function mapDocumentRecord(row: Record<string, unknown>): DocumentRecord 
         extension: String(row['extension']),
         status: row['status'] as DocumentRecord['status'],
         createdAt: String(row['created_at']),
+        archivedAt: row['archived_at'] ? String(row['archived_at']) : null,
         extractedText: String(row['extracted_text'] ?? ''),
         extractionError: row['extraction_error'] ? String(row['extraction_error']) : null,
         encrypted: Number(row['is_encrypted'] ?? 0) === 1,

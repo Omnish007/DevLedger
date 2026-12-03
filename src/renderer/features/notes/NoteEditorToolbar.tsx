@@ -10,6 +10,7 @@ import {
     Italic,
     List,
     ListOrdered,
+    LockKeyhole,
     Quote,
 } from 'lucide-react';
 import type { SmartDateReference } from '@domain/smart-date-markdown';
@@ -24,6 +25,9 @@ interface NoteEditorToolbarProps {
     onInsertDate: (reference: SmartDateReference) => void;
     onImportMarkdown: (event: ChangeEvent<HTMLInputElement>) => void;
     onExportMarkdown: () => void;
+    onExportUnlockedMarkdown?: (() => void) | undefined;
+    onInsertSecretBlock?: (() => void) | undefined;
+    showSecretAction?: boolean | undefined;
 }
 
 export function NoteEditorToolbar({
@@ -31,6 +35,9 @@ export function NoteEditorToolbar({
     onInsertDate,
     onImportMarkdown,
     onExportMarkdown,
+    onExportUnlockedMarkdown,
+    onInsertSecretBlock,
+    showSecretAction = false,
 }: NoteEditorToolbarProps) {
     const markdownInputRef = useRef<HTMLInputElement | null>(null);
     const activeEditor = editor && !editor.isDestroyed ? editor : null;
@@ -187,6 +194,31 @@ export function NoteEditorToolbar({
                         <Download className="mr-1 size-3.5" />
                         Export MD
                     </Button>
+                    {showSecretAction && onInsertSecretBlock && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2.5 text-xs"
+                            title="Insert Vault-encrypted Secret Block"
+                            onClick={onInsertSecretBlock}
+                        >
+                            <LockKeyhole className="mr-1 size-3.5" />
+                            Secret
+                        </Button>
+                    )}
+                    {showSecretAction && onExportUnlockedMarkdown && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+                            title="Export Markdown with decrypted secrets"
+                            onClick={onExportUnlockedMarkdown}
+                        >
+                            Export unlocked
+                        </Button>
+                    )}
                 </div>
             </div>
         </div>

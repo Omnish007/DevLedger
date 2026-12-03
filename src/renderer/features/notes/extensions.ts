@@ -6,17 +6,24 @@ import { TableKit } from '@tiptap/extension-table';
 import { TableCell } from '@tiptap/extension-table/cell';
 import { TableHeader } from '@tiptap/extension-table/header';
 import { TableRow } from '@tiptap/extension-table/row';
-import type { ContactRecord } from '@shared/contracts';
-import {
-    parseContactMentionMarkdownLink,
-    serializeContactMentionMarkdown,
-} from '@domain/contact-mention-markdown';
+import type { ContactRecord, EntityType } from '@shared/contracts';
+import { parseEntityMentionMarkdownLink, serializeEntityMentionMarkdown } from '@domain/entity-mentions';
 import {
     parseSmartDateMarkdownLink,
     serializeSmartDateMarkdown,
     type SmartDateReference,
 } from '@domain/smart-date-markdown';
-import { buildAtSuggestions, createAtSuggestionRenderer, type AtSuggestionItem } from './mention-suggestions';
+import {
+    buildAtSuggestions,
+    createAtSuggestionRenderer,
+    type AtSuggestionEntityMatch,
+    type AtSuggestionItem,
+} from './mention-suggestions';
+import { CalloutExtension } from './callout-extension';
+import { DevLedgerCodeBlock } from './code-block-extension';
+import { SecretBlockExtension } from './secret-block-extension';
+import { createSlashCommandsExtension, type SlashCommandsExtensionOptions } from './slash-commands';
+import { TaskItemNodeView, type DevLedgerTaskItemOptions } from './TaskItemNodeView';
 import { SmartDateChipView, type SmartDateNodeOptions } from './SmartDateChipView';
 import {
     attachSyncedReminderId,
@@ -28,10 +35,17 @@ import {
     schedulePendingDatePicker,
 } from './smart-date-ui-helpers';
 
+export interface CreateNoteExtensionsExtraOptions {
+    searchEntities?: ((query: string, projectId: string) => Promise<AtSuggestionEntityMatch[]>) | undefined;
+    slashOptions?: SlashCommandsExtensionOptions | undefined;
+    taskItemOptions?: DevLedgerTaskItemOptions | undefined;
+}
+
 export function createNoteExtensions(
     searchContacts: (query: string, projectId: string) => Promise<ContactRecord[]>,
     getProjectId: () => string,
     dateOptions: SmartDateNodeOptions = {},
+    extraOptions: CreateNoteExtensionsExtraOptions = {},
 ) {
     const smartDate = Node.create<SmartDateNodeOptions>({
         name: 'smartDate',
@@ -168,6 +182,14 @@ export function createNoteExtensions(
         addAttributes() {
             return {
                 ...this.parent?.(),
+                entityType: {
+                    default: 'contact' as EntityType,
+                    parseHTML: (element: HTMLElement) =>
+                        (element.getAttribute('data-entity-type') as EntityType) || 'contact',
+                    renderHTML: (attributes: Record<string, unknown>) => ({
+                        'data-entity-type': String(attributes['entityType'] ?? 'contact'),
+                    }),
+                },
                 id: {
                     default: null,
                     parseHTML: (element: HTMLElement) =>
@@ -190,21 +212,24 @@ export function createNoteExtensions(
         },
         parseHTML() {
             return [
+                { tag: 'a[data-type="mention"][data-id]', priority: 70 },
                 { tag: 'a[data-type="mention"][data-contact-id]', priority: 60 },
                 { tag: 'span[data-type="mention"]' },
             ];
         },
-        markdownTokenName: 'contactMentionLink',
+        markdownTokenName: 'entityMentionLink',
         markdownTokenizer: {
-            name: 'contactMentionLink',
+            name: 'entityMentionLink',
             level: 'inline',
             start: (src) => src.indexOf('[@'),
             tokenize(src) {
                 const match =
-                    /^\[@((?:\\.|[^\]\r\n])+)\]\(((?:devledger|northstar)-contact:[^)\r\n]+)\)/.exec(src);
+                    /^\[@((?:\\.|[^\]\r\n])+)\]\(((?:(?:devledger|northstar)-contact:|devledger-ref:)[^)\r\n]+)\)/.exec(
+                        src,
+                    );
                 if (!match) return undefined;
                 return {
-                    type: 'contactMentionLink',
+                    type: 'entityMentionLink',
                     raw: match[0],
                     text: `@${match[1]!.replace(/\\([\\\]])/g, '$1')}`,
                     href: match[2]!,
@@ -213,17 +238,18 @@ export function createNoteExtensions(
         },
         parseMarkdown(token) {
             const fields = token as unknown as Record<string, unknown>;
-            const contact = parseContactMentionMarkdownLink(
+            const ref = parseEntityMentionMarkdownLink(
                 typeof fields['href'] === 'string' ? fields['href'] : '',
                 typeof fields['text'] === 'string' ? fields['text'] : '',
             );
-            return contact ? { type: 'mention', attrs: contact } : [];
+            return ref ? { type: 'mention', attrs: ref } : [];
         },
         renderMarkdown({ attrs }) {
             const resolved = attrs ?? {};
-            return serializeContactMentionMarkdown({
+            return serializeEntityMentionMarkdown({
+                entityType: (resolved['entityType'] as EntityType) || 'contact',
                 id: String(resolved['id'] ?? ''),
-                label: String(resolved['label'] ?? resolved['id'] ?? 'contact'),
+                label: String(resolved['label'] ?? resolved['id'] ?? 'record'),
             });
         },
     }).configure({
@@ -231,19 +257,24 @@ export function createNoteExtensions(
         deleteTriggerWithBackspace: true,
         renderText: ({ node }) => `@${String(node.attrs['label'] ?? node.attrs['id'])}`,
         renderHTML({ node, options }) {
-            const contactId = String(node.attrs['id'] ?? '');
+            const entityType = (node.attrs['entityType'] as EntityType) || 'contact';
+            const entityId = String(node.attrs['id'] ?? '');
+            const label = String(node.attrs['label'] ?? entityId);
+            const isContact = entityType === 'contact';
             return [
                 'a',
                 {
                     ...options.HTMLAttributes,
-                    href: '#devledger-contact',
+                    class: isContact ? 'note-contact-mention' : 'note-entity-mention',
+                    href: isContact ? '#devledger-contact' : `#devledger-${entityType}`,
                     'data-type': 'mention',
-                    'data-id': contactId,
-                    'data-label': String(node.attrs['label'] ?? contactId),
-                    'data-contact-id': contactId,
+                    'data-entity-type': entityType,
+                    'data-id': entityId,
+                    'data-label': label,
+                    ...(isContact ? { 'data-contact-id': entityId } : {}),
                     contenteditable: 'false',
                 },
-                `@${String(node.attrs['label'] ?? contactId)}`,
+                `@${label}`,
             ];
         },
         suggestion: {
@@ -292,17 +323,41 @@ export function createNoteExtensions(
                     }
                     return;
                 }
+                if (item.kind === 'entity') {
+                    editor
+                        .chain()
+                        .focus()
+                        .insertContentAt(range, [
+                            {
+                                type: 'mention',
+                                attrs: {
+                                    entityType: item.entityType,
+                                    id: item.id,
+                                    label: item.label,
+                                },
+                            },
+                            { type: 'text', text: ' ' },
+                        ])
+                        .run();
+                    return;
+                }
                 editor
                     .chain()
                     .focus()
                     .insertContentAt(range, [
-                        { type: 'mention', attrs: { id: item.id, label: item.label } },
+                        { type: 'mention', attrs: { entityType: 'contact', id: item.id, label: item.label } },
                         { type: 'text', text: ' ' },
                     ])
                     .run();
             },
             items: ({ query }: { query: string }) =>
-                buildAtSuggestions(query, searchContacts, getProjectId()),
+                buildAtSuggestions(
+                    query,
+                    searchContacts,
+                    getProjectId(),
+                    new Date(),
+                    extraOptions.searchEntities,
+                ),
             render: createAtSuggestionRenderer,
         },
     });
@@ -357,9 +412,51 @@ export function createNoteExtensions(
         },
     });
 
+    const devLedgerTaskItem = TaskItem.configure({
+        nested: true,
+        HTMLAttributes: { 'data-type': 'taskItem' },
+    }).extend({
+        addAttributes() {
+            return {
+                ...this.parent?.(),
+                blockId: {
+                    default: null,
+                    keepOnSplit: false,
+                    parseHTML: (element: HTMLElement) => element.getAttribute('data-block-id') || null,
+                    renderHTML: (attributes: Record<string, unknown>) =>
+                        attributes['blockId'] ? { 'data-block-id': String(attributes['blockId']) } : {},
+                },
+                linkedTaskId: {
+                    default: null,
+                    keepOnSplit: false,
+                    parseHTML: (element: HTMLElement) => element.getAttribute('data-linked-task-id') || null,
+                    renderHTML: (attributes: Record<string, unknown>) =>
+                        attributes['linkedTaskId']
+                            ? { 'data-linked-task-id': String(attributes['linkedTaskId']) }
+                            : {},
+                },
+            };
+        },
+        addStorage() {
+            return {
+                onOpenLinkedTask: extraOptions.taskItemOptions?.onOpenLinkedTask,
+                onConvertChecklistItem: extraOptions.taskItemOptions?.onConvertChecklistItem,
+            };
+        },
+        addNodeView() {
+            return ReactNodeViewRenderer(TaskItemNodeView, {
+                as: 'li',
+                attrs: ({ node }) => ({
+                    'data-type': 'taskItem',
+                    'data-checked': String(Boolean(node.attrs['checked'])),
+                }),
+            });
+        },
+    });
+
     return [
         TaskList.configure({ HTMLAttributes: { 'data-type': 'taskList' } }),
-        TaskItem.configure({ nested: true, HTMLAttributes: { 'data-type': 'taskItem' } }),
+        devLedgerTaskItem,
         TableKit.configure({
             table: { resizable: false },
             tableCell: false,
@@ -371,5 +468,9 @@ export function createNoteExtensions(
         customTableHeader,
         mention,
         smartDate,
+        CalloutExtension,
+        DevLedgerCodeBlock,
+        SecretBlockExtension,
+        createSlashCommandsExtension(extraOptions.slashOptions),
     ];
 }

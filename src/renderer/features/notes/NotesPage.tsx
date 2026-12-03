@@ -12,6 +12,7 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import { BookOpen, Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import type {
     ContactRecord,
     NoteInput,
@@ -25,24 +26,26 @@ import { useConfirm } from '@/components/shared/confirm-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { useMultiSelect } from '@/hooks/useMultiSelect';
 import { useProjectNames } from '@/hooks/useProjectNames';
 import { formatRelative, friendlyError } from '@/lib/utils';
 import { createNoteExtensions } from './extensions';
+import { handleNoteMentionClick, searchWorkspaceAtEntities } from './mention-suggestions';
+import { NoteBacklinksPanel } from './NoteBacklinksPanel';
 import { exportMarkdownFromEditor, importMarkdownIntoEditor } from './note-markdown-io';
 import { NoteEditorHeader, type NoteSaveState } from './NoteEditorHeader';
 import { NoteEditorToolbar } from './NoteEditorToolbar';
 import { NoteContactDialog, NoteInspectorDrawer } from './NoteInspectorDrawer';
 import { NoteLockedPlaceholder } from './NoteLockedPlaceholder';
+import { NoteSelectionTaskMenu } from './NoteSelectionTaskMenu';
 import { NotesSidebar } from './NotesSidebar';
 import { NoteTableOverlay } from './NoteTableOverlay';
-import {
-    attachSyncedReminderId,
-    computeReminderDueIso,
-    createReminderSyncToken,
-    extractReminderContextText,
-    isPendingReminderSyncClaimed,
-    registerPendingReminderSync,
-} from './smart-date-ui-helpers';
+import { NoteToTaskDialog, type NoteToTaskDraft } from './NoteToTaskDialog';
+import { SecretBlockVaultContext } from './secret-block-context';
+import { SecretBlockDialog } from './SecretBlockDialog';
+import { insertSmartDateIntoEditor, syncSmartNoteReminder } from './smart-date-ui-helpers';
+import type { TaskItemChecklistConversionRequest } from './TaskItemNodeView';
+import { useNoteSecretBlocks } from './useNoteSecretBlocks';
 
 interface Props {
     notes: NoteRecord[];
@@ -62,6 +65,7 @@ interface Props {
     onDelete: (id: string) => Promise<void>;
     onRegisterFlush: (flush: (() => Promise<boolean>) | null) => void;
     onNavigateTarget: (target: WorkspaceNavigationTarget) => void;
+    onRefreshVaultStatus?: (() => Promise<void>) | undefined;
 }
 
 const NOTES_PAGE_SIZE = 50;
@@ -80,8 +84,12 @@ export function NotesPage({
     onDelete,
     onRegisterFlush,
     onNavigateTarget,
+    onRefreshVaultStatus,
 }: Props) {
     const confirm = useConfirm();
+    const noteSelection = useMultiSelect();
+    const [showArchived, setShowArchived] = useState(false);
+    const [noteToTaskDraft, setNoteToTaskDraft] = useState<NoteToTaskDraft | null>(null);
     const [compactLayout, setCompactLayout] = useState(
         () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1040px)').matches,
     );
@@ -155,6 +163,7 @@ export function NotesPage({
                     offset: requestedOffset,
                     query: deferredFilter,
                     projectId: filterProjectId || null,
+                    includeArchived: showArchived,
                     includeLocked: true,
                 });
                 if (requestId === notesRequest.current) {
@@ -167,7 +176,7 @@ export function NotesPage({
                 if (requestId === notesRequest.current) setNotesLoading(false);
             }
         },
-        [deferredFilter, filterProjectId, notesOffset],
+        [deferredFilter, filterProjectId, notesOffset, showArchived],
     );
 
     useEffect(() => {
@@ -201,46 +210,25 @@ export function NotesPage({
     }, [currentSelectedId, currentSelectedLocked, inspectorOpen]);
 
     const syncNoteReminder = useCallback(
-        async (
-            attrs: SmartDateReference,
-            dueAtIso: string | null,
-            noteText?: string,
-        ): Promise<string | null> => {
-            const noteId = selectedIdRef.current;
-            if (!noteId) return attrs.reminderId ?? null;
-            if (lockedRef.current) {
-                throw new Error('Remove the vault lock from this note to schedule reminders.');
-            }
-            if (!dueAtIso) {
-                if (attrs.reminderId)
-                    await window.devLedger.operations
-                        .updateReminder(attrs.reminderId, 'dismiss')
-                        .catch(() => undefined);
-                return null;
-            }
-            if (attrs.reminderId) {
-                const updated = await window.devLedger.operations.updateReminder(
-                    attrs.reminderId,
-                    'reschedule',
-                    dueAtIso,
-                );
-                return updated.id;
-            }
-            const contextMessage = noteText?.trim() || attrs.source || titleRef.current || 'Note reminder';
-            const created = await window.devLedger.operations.createReminder(
-                'note',
-                noteId,
+        (attrs: SmartDateReference, dueAtIso: string | null, noteText?: string): Promise<string | null> =>
+            syncSmartNoteReminder({
+                noteId: selectedIdRef.current,
+                locked: lockedRef.current,
+                noteTitle: titleRef.current,
+                attrs,
                 dueAtIso,
-                contextMessage,
-            );
-            return created.id;
-        },
+                noteText,
+            }),
         [],
     );
 
+    const openSecretCreateRef = useRef<((range?: { from: number; to: number }) => void) | null>(null);
+    const onNavigateTargetRef = useRef(onNavigateTarget);
+    onNavigateTargetRef.current = onNavigateTarget;
+
     const editorExtensions = useMemo(
         () => [
-            StarterKit,
+            StarterKit.configure({ codeBlock: false }),
             Markdown,
             ...createNoteExtensions(
                 async (q, pid) =>
@@ -259,9 +247,38 @@ export function NotesPage({
                     onReminderError: (caught) =>
                         setError(friendlyError(caught, 'Reminder could not be scheduled.')),
                 },
+                {
+                    searchEntities: (q, pid) => searchWorkspaceAtEntities(q, pid, selectedIdRef.current),
+                    slashOptions: {
+                        includeSecretCommand: vaultStatus.configured,
+                        onOpenTemplateSettings: () => onNavigateTargetRef.current({ view: 'settings' }),
+                        onInsertSecretBlock: (_editor, range) => openSecretCreateRef.current?.(range),
+                    },
+                    taskItemOptions: {
+                        onOpenLinkedTask: (taskId) =>
+                            onNavigateTargetRef.current({
+                                view: 'tasks',
+                                recordId: taskId,
+                                projectId: projectIdRef.current || null,
+                            }),
+                        onConvertChecklistItem: (req: TaskItemChecklistConversionRequest) => {
+                            if (!selectedIdRef.current) return;
+                            setNoteToTaskDraft({
+                                noteId: selectedIdRef.current,
+                                noteTitle: titleRef.current || 'Untitled note',
+                                defaultProjectId: projectIdRef.current,
+                                title: req.title,
+                                snippet: req.title,
+                                sourceBlockId: req.blockId,
+                                onLinked: (taskId, persistedBlockId) =>
+                                    req.applyLinkedTask(taskId, persistedBlockId ?? req.blockId),
+                            });
+                        },
+                    },
+                },
             ),
         ],
-        [syncNoteReminder],
+        [syncNoteReminder, vaultStatus.configured],
     );
 
     const editor = useEditor({
@@ -504,49 +521,39 @@ export function NotesPage({
     }
 
     function insertSmartDateReference(reference: SmartDateReference) {
-        if (!editor || editor.isDestroyed) return;
-        const originNoteId = selectedIdRef.current;
-        const syncToken = reference.isReminder ? createReminderSyncToken() : null;
-        const insertedAttrs = syncToken ? { ...reference, syncToken } : reference;
-        editor
-            .chain()
-            .focus()
-            .insertContent([
-                { type: 'smartDate', attrs: insertedAttrs },
-                { type: 'text', text: ' ' },
-            ])
-            .run();
-        if (reference.isReminder) {
-            const contextText = extractReminderContextText(editor);
-            const syncPromise = syncNoteReminder(
-                reference,
-                reference.isoUtc ?? computeReminderDueIso(reference.date, reference.time),
-                contextText,
-            );
-            if (syncToken) registerPendingReminderSync(syncToken, syncPromise);
-            void syncPromise
-                .then((id) => {
-                    if (selectedIdRef.current !== originNoteId) return;
-                    if (syncToken && isPendingReminderSyncClaimed(syncToken)) return;
-                    attachSyncedReminderId(editor, reference.date, id, reference.time, syncToken);
-                })
-                .catch((caught) => setError(friendlyError(caught, 'Reminder could not be scheduled.')));
-        }
+        insertSmartDateIntoEditor({
+            editor,
+            reference,
+            getNoteId: () => selectedIdRef.current,
+            syncNoteReminder,
+            onReminderError: (caught) => setError(friendlyError(caught, 'Reminder could not be scheduled.')),
+        });
         setError('');
     }
 
+    const secretBlocks = useNoteSecretBlocks({
+        editor,
+        selectedId,
+        title,
+        vaultStatus,
+        confirm,
+        onDirty: () => {
+            isDirty.current = true;
+            setSaveState('idle');
+        },
+        onError: setError,
+        onOpenSettingsVault: () => onNavigateTarget({ view: 'settings' }),
+    });
+    openSecretCreateRef.current = secretBlocks.openCreate;
+
     async function handleEditorClick(event: MouseEvent<HTMLDivElement>) {
-        const contactId = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-contact-id]')
-            ?.dataset['contactId'];
-        if (!contactId) return;
-        event.preventDefault();
-        try {
-            const c = await window.devLedger.contacts.get(contactId);
-            if (c) setContactPreview(c);
-            else setError('Contact not found.');
-        } catch (caught) {
-            setError(friendlyError(caught, 'Contact details unavailable.'));
-        }
+        await handleNoteMentionClick({
+            event,
+            projectId,
+            onShowContact: setContactPreview,
+            onNavigateTarget,
+            onError: setError,
+        });
     }
 
     async function createNote() {
@@ -570,18 +577,13 @@ export function NotesPage({
     }
 
     async function createLinkedTaskFromNote() {
-        if (!selectedId || !projectId) return;
-        try {
-            const task = await window.devLedger.tasks.create({
-                projectId,
-                title: `${title || 'Follow-up'}`.slice(0, 200),
-                description: `Created from note: ${title || 'Untitled note'}`,
-            });
-            await window.devLedger.operations.createLink('note', selectedId, 'task', task.id, 'action-item');
-            onNavigateTarget({ view: 'tasks', recordId: task.id, projectId });
-        } catch (caught) {
-            setError(friendlyError(caught, 'Task could not be created from note.'));
-        }
+        if (!selectedId) return;
+        setNoteToTaskDraft({
+            noteId: selectedId,
+            noteTitle: title || 'Untitled note',
+            defaultProjectId: projectId,
+            title: (title || 'Follow-up').slice(0, 200),
+        });
     }
 
     async function lockSelected() {
@@ -686,10 +688,37 @@ export function NotesPage({
                     pageSize={NOTES_PAGE_SIZE}
                     loading={notesLoading}
                     selectedId={selectedId}
+                    checkedIds={noteSelection.selectedIds}
+                    showArchived={showArchived}
                     filter={filter}
                     filterProjectId={filterProjectId}
                     projectNames={projectNames}
                     onCreateNote={() => void createNote()}
+                    onToggleArchived={() => {
+                        setNotesOffset(0);
+                        setShowArchived((prev) => !prev);
+                    }}
+                    onToggleCheck={(id, shiftKey) =>
+                        noteSelection.toggleOne(
+                            id,
+                            shiftKey,
+                            pageNotes.filter((n) => !n.locked).map((n) => n.id),
+                        )
+                    }
+                    onSelectAllVisible={() =>
+                        noteSelection.selectAll(pageNotes.filter((n) => !n.locked).map((n) => n.id))
+                    }
+                    onClearChecks={noteSelection.clear}
+                    onBulkExecuted={async (result) => {
+                        noteSelection.clear();
+                        toast.success(result.summary);
+                        if (selectedId && result.succeededIds.includes(selectedId)) {
+                            setSelectedId(null);
+                            setUnlockedNote(null);
+                        }
+                        await loadNotesPage();
+                    }}
+                    onBulkError={setError}
                     onFilterChange={(next) => {
                         setNotesOffset(0);
                         setFilter(next);
@@ -739,6 +768,7 @@ export function NotesPage({
                                         if (c) setPickedProjectNames((cur) => ({ ...cur, [c.id]: c.label }));
                                     }}
                                     onOpenInspector={() => setInspectorOpen(true)}
+                                    onConvertToTask={() => void createLinkedTaskFromNote()}
                                     onLockSelected={() => void lockSelected()}
                                     onRemoveLock={() => void removeLockSelected()}
                                     onDeleteSelected={() => void removeSelected()}
@@ -748,40 +778,67 @@ export function NotesPage({
                                     onInsertDate={insertSmartDateReference}
                                     onImportMarkdown={(e) => void importMarkdownFile(e)}
                                     onExportMarkdown={exportMarkdownFile}
+                                    onExportUnlockedMarkdown={secretBlocks.exportUnlockedMarkdown}
+                                    onInsertSecretBlock={() => secretBlocks.openCreate()}
+                                    showSecretAction={!selected.locked && vaultStatus.configured}
                                 />
-                                <div className="notes-editor-scroll min-h-0 flex-1">
-                                    <div
-                                        ref={writingCanvasRef}
-                                        className="notes-writing-canvas relative flex w-full max-w-[840px] flex-col px-4 py-4 sm:py-5 sm:pl-11 sm:pr-9"
-                                    >
-                                        <Input
-                                            aria-label="Note title"
-                                            value={title}
-                                            onChange={(e) => {
-                                                isDirty.current = true;
-                                                setTitle(e.target.value);
-                                                setSaveState('idle');
-                                            }}
-                                            placeholder="Untitled note"
-                                            className="note-title h-auto border-0 bg-transparent px-0 py-1 text-[1.75rem] font-semibold shadow-none focus-visible:ring-0"
-                                            maxLength={240}
-                                        />
-                                        <p className="mt-1 mb-3 text-xs text-muted-foreground">
-                                            Edited {formatRelative(selected.updatedAt)}
-                                        </p>
-                                        <EditorContent
-                                            editor={editor}
-                                            onClick={handleEditorClick}
-                                            className="notes-editor-content min-h-80 flex-1 py-1"
-                                        />
-                                        <NoteTableOverlay editor={editor} canvasRef={writingCanvasRef} />
-                                        {error && (
-                                            <p role="alert" className="mt-2 text-xs text-danger">
-                                                {error}
+                                <SecretBlockVaultContext.Provider value={secretBlocks.vaultContext}>
+                                    <div className="notes-editor-scroll min-h-0 flex-1">
+                                        <div
+                                            ref={writingCanvasRef}
+                                            className="notes-writing-canvas relative flex w-full max-w-[840px] flex-col px-4 py-4 sm:py-5 sm:pl-11 sm:pr-9"
+                                        >
+                                            <Input
+                                                aria-label="Note title"
+                                                value={title}
+                                                onChange={(e) => {
+                                                    isDirty.current = true;
+                                                    setTitle(e.target.value);
+                                                    setSaveState('idle');
+                                                }}
+                                                placeholder="Untitled note"
+                                                className="note-title h-auto border-0 bg-transparent px-0 py-1 text-[1.75rem] font-semibold shadow-none focus-visible:ring-0"
+                                                maxLength={240}
+                                            />
+                                            <p className="mt-1 mb-3 text-xs text-muted-foreground">
+                                                Edited {formatRelative(selected.updatedAt)}
                                             </p>
-                                        )}
+                                            <EditorContent
+                                                editor={editor}
+                                                onClick={handleEditorClick}
+                                                className="notes-editor-content min-h-80 flex-1 py-1"
+                                            />
+                                            <NoteSelectionTaskMenu
+                                                editor={editor}
+                                                canvasRef={writingCanvasRef}
+                                                disabled={selected.locked && !unlockedNote}
+                                                onConvertSelection={(selectedText) => {
+                                                    if (!selectedId) return;
+                                                    setNoteToTaskDraft({
+                                                        noteId: selectedId,
+                                                        noteTitle: title || 'Untitled note',
+                                                        defaultProjectId: projectId,
+                                                        title: selectedText.slice(0, 200),
+                                                        snippet: selectedText,
+                                                    });
+                                                }}
+                                            />
+                                            <NoteTableOverlay editor={editor} canvasRef={writingCanvasRef} />
+                                            {error && (
+                                                <p role="alert" className="mt-2 text-xs text-danger">
+                                                    {error}
+                                                </p>
+                                            )}
+                                            <NoteBacklinksPanel
+                                                noteId={selectedId}
+                                                locked={selected.locked && !unlockedNote}
+                                                refreshToken={`${selected.updatedAt}:${connectionCount}`}
+                                                onNavigate={onNavigateTarget}
+                                                onOpenInspector={() => setInspectorOpen(true)}
+                                            />
+                                        </div>
                                     </div>
-                                </div>
+                                </SecretBlockVaultContext.Provider>
                                 <NoteInspectorDrawer
                                     open={inspectorOpen}
                                     noteId={selectedId}
@@ -796,6 +853,24 @@ export function NotesPage({
                                     contact={contactPreview}
                                     onClose={() => setContactPreview(null)}
                                     onNavigate={onNavigateTarget}
+                                />
+                                <NoteToTaskDialog
+                                    draft={noteToTaskDraft}
+                                    onClose={() => setNoteToTaskDraft(null)}
+                                    onOpenTask={(taskId, taskProjectId) =>
+                                        onNavigateTarget({
+                                            view: 'tasks',
+                                            recordId: taskId,
+                                            projectId: taskProjectId,
+                                        })
+                                    }
+                                />
+                                <SecretBlockDialog
+                                    {...secretBlocks.dialogProps}
+                                    onUnlockVault={async (secret, recovery) => {
+                                        await window.devLedger.vault.unlock(secret, recovery);
+                                        await onRefreshVaultStatus?.();
+                                    }}
                                 />
                             </>
                         )

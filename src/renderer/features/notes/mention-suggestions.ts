@@ -1,11 +1,99 @@
-import type { AtSuggestionItem } from '@domain/at-suggestions';
+import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { ContactRecord, EntityType, WorkspaceNavigationTarget } from '@shared/contracts';
+import type { AtSuggestionEntityMatch, AtSuggestionItem } from '@domain/at-suggestions';
+import { targetFromRecord } from '@/lib/navigation';
+import { friendlyError } from '@/lib/utils';
+
+export async function handleNoteMentionClick(params: {
+    event: ReactMouseEvent<HTMLDivElement>;
+    projectId: string;
+    onShowContact: (contact: ContactRecord) => void;
+    onNavigateTarget: (target: WorkspaceNavigationTarget) => void;
+    onError: (message: string) => void;
+}): Promise<void> {
+    const { event, projectId, onShowContact, onNavigateTarget, onError } = params;
+    const mentionEl = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+        '[data-entity-type][data-id], [data-contact-id]',
+    );
+    if (!mentionEl) return;
+    event.preventDefault();
+    const entityType = (mentionEl.dataset['entityType'] as EntityType | undefined) ?? 'contact';
+    const targetId = mentionEl.dataset['id'] ?? mentionEl.dataset['contactId'];
+    if (!targetId) return;
+    if (entityType === 'contact') {
+        try {
+            const c = await window.devLedger.contacts.get(targetId);
+            if (c) onShowContact(c);
+            else onError('Contact not found.');
+        } catch (caught) {
+            onError(friendlyError(caught, 'Contact details unavailable.'));
+        }
+        return;
+    }
+    if (entityType === 'document') {
+        void window.devLedger.documents.open(targetId).catch((caught) => {
+            onError(friendlyError(caught, 'Document could not be opened.'));
+        });
+        return;
+    }
+    onNavigateTarget(targetFromRecord(entityType, targetId, projectId || null));
+}
 
 export {
     buildAtSuggestions,
     formatSmartDateDisplay,
     toSmartDateReference,
+    type AtSuggestionEntityMatch,
     type AtSuggestionItem,
 } from '@domain/at-suggestions';
+
+export async function searchWorkspaceAtEntities(
+    query: string,
+    projectId: string,
+    excludeNoteId?: string | null,
+): Promise<AtSuggestionEntityMatch[]> {
+    const trimmed = query.trim();
+    const scopedProject = projectId || null;
+    if (trimmed.length >= 1) {
+        const results = await window.devLedger.search.query({
+            query: trimmed,
+            projectId: scopedProject,
+            types: ['note', 'task', 'project', 'document'],
+            limit: 8,
+        });
+        return results
+            .filter(
+                (r) =>
+                    !(r.type === 'note' && excludeNoteId && r.id === excludeNoteId) && r.type !== 'contact',
+            )
+            .map((r) => ({
+                entityType: r.type as AtSuggestionEntityMatch['entityType'],
+                id: r.id,
+                title: r.title || 'Untitled',
+                detail: r.type,
+            }));
+    }
+    const [notesPage, tasksPage] = await Promise.all([
+        window.devLedger.notes.listPage({ limit: 4, offset: 0, projectId: scopedProject }),
+        window.devLedger.tasks.listPage({ limit: 4, offset: 0, projectId: scopedProject }),
+    ]);
+    return [
+        ...notesPage.items
+            .filter((n) => !n.locked && n.id !== excludeNoteId)
+            .map((n) => ({
+                entityType: 'note' as const,
+                id: n.id,
+                title: n.title || 'Untitled note',
+                detail: 'note',
+            })),
+        ...tasksPage.items.map((t) => ({
+            entityType: 'task' as const,
+            id: t.id,
+            title: t.title,
+            detail: 'task',
+        })),
+    ];
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -130,12 +218,13 @@ export function createAtSuggestionRenderer() {
         if (!currentItems.length) {
             const empty = document.createElement('div');
             empty.className = 'px-2.5 py-2.5 text-xs text-muted-foreground';
-            empty.textContent = 'No dates or contacts match';
+            empty.textContent = 'No dates, people, or records match';
             listEl.append(empty);
         } else {
             let lastSection: string | null = null;
             currentItems.forEach((item, index) => {
-                const section = item.kind === 'date' ? 'dates' : 'contacts';
+                const section =
+                    item.kind === 'date' ? 'dates' : item.kind === 'contact' ? 'contacts' : 'entities';
                 if (section !== lastSection) {
                     if (lastSection !== null) {
                         const divider = document.createElement('div');
@@ -146,7 +235,12 @@ export function createAtSuggestionRenderer() {
                     const heading = document.createElement('div');
                     heading.className =
                         'px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground first:pt-0.5';
-                    heading.textContent = section === 'dates' ? 'Dates & reminders' : 'People & contacts';
+                    heading.textContent =
+                        section === 'dates'
+                            ? 'Dates & reminders'
+                            : section === 'contacts'
+                              ? 'People & contacts'
+                              : 'Workspace records';
                     listEl?.append(heading);
                 }
 
@@ -171,6 +265,10 @@ export function createAtSuggestionRenderer() {
                               : 'bg-sky-500/12 text-sky-600 ring-sky-500/25 dark:bg-sky-400/14 dark:text-sky-300 dark:ring-sky-400/30'
                     }`;
                     badge.append(makeSvgIcon(iconKind));
+                } else if (item.kind === 'entity') {
+                    badge.className =
+                        'grid size-6 shrink-0 place-items-center rounded-md bg-primary/12 text-[10px] font-bold uppercase text-primary ring-1 ring-primary/30';
+                    badge.textContent = item.entityType.slice(0, 1);
                 } else {
                     badge.className =
                         'grid size-6 shrink-0 place-items-center rounded-full bg-violet-500/16 text-[10px] font-bold text-violet-700 ring-1 ring-violet-500/35 dark:bg-violet-400/20 dark:text-violet-200 dark:ring-violet-400/40';
@@ -201,6 +299,12 @@ export function createAtSuggestionRenderer() {
                         kbd.textContent = item.shortcut;
                         right.append(kbd);
                     }
+                } else if (item.kind === 'entity') {
+                    const entityBadge = document.createElement('span');
+                    entityBadge.className =
+                        'rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium capitalize text-primary';
+                    entityBadge.textContent = item.detail;
+                    right.append(entityBadge);
                 } else {
                     const roleBadge = document.createElement('span');
                     roleBadge.className =

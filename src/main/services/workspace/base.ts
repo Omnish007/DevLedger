@@ -50,6 +50,7 @@ export function mapNote(row: Record<string, unknown>): NoteRecord {
         content: String(row['content']),
         createdAt: String(row['created_at']),
         updatedAt: String(row['updated_at']),
+        archivedAt: row['archived_at'] ? String(row['archived_at']) : null,
         locked: Boolean(row['locked']),
     };
 }
@@ -68,6 +69,7 @@ export function mapTask(row: Record<string, unknown>): TaskRecord {
         estimateMinutes: row['estimate_minutes'] === null ? null : Number(row['estimate_minutes']),
         createdAt: String(row['created_at']),
         updatedAt: String(row['updated_at']),
+        archivedAt: row['archived_at'] ? String(row['archived_at']) : null,
     };
 }
 export class WorkspaceBase {

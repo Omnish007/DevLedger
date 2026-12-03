@@ -8,6 +8,13 @@ import {
 import type { SmartDateReference } from './smart-date-markdown.ts';
 import type { ContactRecord } from '../shared/contracts.js';
 
+export interface AtSuggestionEntityMatch {
+    entityType: 'note' | 'task' | 'project' | 'document';
+    id: string;
+    title: string;
+    detail: string;
+}
+
 export type AtSuggestionItem =
     | {
           kind: 'date';
@@ -24,6 +31,13 @@ export type AtSuggestionItem =
           label: string;
           detail: string;
           company?: string;
+      }
+    | {
+          kind: 'entity';
+          entityType: 'note' | 'task' | 'project' | 'document';
+          id: string;
+          label: string;
+          detail: string;
       };
 
 export function formatSmartDateDisplay(
@@ -67,6 +81,7 @@ export async function buildAtSuggestions(
     searchContacts: (query: string, projectId: string) => Promise<ContactRecord[]>,
     projectId: string,
     now = new Date(),
+    searchEntities?: (query: string, projectId: string) => Promise<AtSuggestionEntityMatch[]>,
 ): Promise<AtSuggestionItem[]> {
     const query = rawQuery.trim();
     const normalized = query.toLowerCase();
@@ -190,6 +205,21 @@ export async function buildAtSuggestions(
         detail: contact.role ? contact.role.replaceAll('_', ' ') : 'Contact',
         ...(contact.company ? { company: contact.company } : {}),
     }));
+    let entityMatches: AtSuggestionEntityMatch[] = [];
+    if (searchEntities) {
+        try {
+            entityMatches = await searchEntities(query, projectId);
+        } catch {
+            entityMatches = [];
+        }
+    }
+    const entityItems: AtSuggestionItem[] = entityMatches.slice(0, 8).map((entity) => ({
+        kind: 'entity',
+        entityType: entity.entityType,
+        id: entity.id,
+        label: entity.title,
+        detail: entity.detail,
+    }));
     const visibleDateLimit = normalized ? 5 : 4;
     const pinnedReminder = !normalized
         ? dateItems.find((item) => item.kind === 'date' && item.attrs.isReminder)
@@ -201,5 +231,5 @@ export async function buildAtSuggestions(
                   pinnedReminder,
               ]
             : dateItems.slice(0, visibleDateLimit);
-    return [...initialDates, ...(pickerItem ? [pickerItem] : []), ...contactItems];
+    return [...initialDates, ...(pickerItem ? [pickerItem] : []), ...contactItems, ...entityItems];
 }

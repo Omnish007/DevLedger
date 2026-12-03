@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import type { ChangeEvent } from 'react';
 import { validateMarkdownImport } from '@domain/markdown-import-safety';
+import { sanitizeNoteMarkdownForDefaultExport } from '@domain/note-content-policy';
 import { friendlyError } from '@/lib/utils';
 
 export async function importMarkdownIntoEditor(
@@ -34,6 +35,16 @@ export async function importMarkdownIntoEditor(
     }
 }
 
+function downloadMarkdown(markdown: string, title: string, suffix = ''): void {
+    const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    const base = (title || 'note').replace(/[^a-z0-9_-]+/gi, '-').slice(0, 60) || 'note';
+    a.download = `${base}${suffix}.md`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function exportMarkdownFromEditor(
     editor: Editor | null,
     title: string,
@@ -41,15 +52,28 @@ export function exportMarkdownFromEditor(
 ): void {
     if (!editor) return;
     try {
-        const url = URL.createObjectURL(
-            new Blob([editor.getMarkdown()], { type: 'text/markdown;charset=utf-8' }),
-        );
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${(title || 'note').replace(/[^a-z0-9_-]+/gi, '-').slice(0, 60) || 'note'}.md`;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        const sanitized = sanitizeNoteMarkdownForDefaultExport(editor.getMarkdown());
+        downloadMarkdown(sanitized, title);
     } catch (caught) {
         onError(friendlyError(caught, 'Markdown export failed.'));
+    }
+}
+
+export async function exportUnlockedMarkdownFromEditor(
+    editor: Editor | null,
+    noteId: string | null,
+    title: string,
+    confirmExport: () => Promise<boolean>,
+    onError: (msg: string) => void,
+): Promise<void> {
+    if (!editor || !noteId) return;
+    if (!(await confirmExport())) return;
+    try {
+        const raw = editor.getMarkdown();
+        const unlocked = await window.devLedger.notes.secrets.renderMarkdown(noteId, raw);
+        downloadMarkdown(unlocked, title, '-unlocked');
+        onError('');
+    } catch (caught) {
+        onError(friendlyError(caught, 'Unlocked Markdown export failed.'));
     }
 }

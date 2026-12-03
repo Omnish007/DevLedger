@@ -6,6 +6,7 @@ import {
     Clock3,
     FolderKanban,
     GitBranch,
+    NotebookPen,
     Pencil,
     ShieldCheck,
     Trash2,
@@ -64,6 +65,7 @@ export function TaskInspectorSheet({
     const [dependsOn, setDependsOn] = useState<string[]>([]);
     const [blocks, setBlocks] = useState<string[]>([]);
     const [depSummaries, setDepSummaries] = useState<Record<string, RecordSummary>>({});
+    const [sourceNote, setSourceNote] = useState<{ id: string; title: string } | null>(null);
     const [timePage, setTimePage] = useState<PageResult<TimeEntryRecord>>({
         items: [],
         total: 0,
@@ -91,7 +93,7 @@ export function TaskInspectorSheet({
         if (!inspectedId) return;
         const requestId = ++detailsRequestRef.current;
         try {
-            const [blockerRes, depRes, timeRes] = await Promise.all([
+            const [blockerRes, depRes, timeRes, linksPage] = await Promise.all([
                 window.devLedger.operations.listBlockersPage({
                     taskId: inspectedId,
                     includeResolved: false,
@@ -106,21 +108,43 @@ export function TaskInspectorSheet({
                     limit: 25,
                     offset: timeOffset,
                 }),
+                window.devLedger.operations.listLinksPage('task', inspectedId, { limit: 20, offset: 0 }),
             ]);
             if (requestId !== detailsRequestRef.current) return;
             setBlockers(blockerRes.items);
             setDependsOn(depRes.dependsOn.items);
             setBlocks(depRes.blocks.items);
             setTimePage(timeRes);
+            const actionLink = linksPage.items.find(
+                (link) =>
+                    link.direction === 'incoming' &&
+                    link.sourceType === 'note' &&
+                    link.relationship === 'action-item',
+            );
             const ids = [...new Set([...depRes.dependsOn.items, ...depRes.blocks.items])];
-            if (ids.length) {
-                const resolved = await window.devLedger.operations.resolveRecordSummaries(
-                    ids.map((id) => ({ type: 'task', id })),
-                );
+            const summaryRefs: Array<{ type: 'task' | 'note'; id: string }> = ids.map((id) => ({
+                type: 'task',
+                id,
+            }));
+            if (actionLink) {
+                summaryRefs.push({ type: 'note', id: actionLink.sourceId });
+            }
+            if (summaryRefs.length) {
+                const resolved = await window.devLedger.operations.resolveRecordSummaries(summaryRefs);
                 if (requestId !== detailsRequestRef.current) return;
                 setDepSummaries(resolved);
+                if (actionLink) {
+                    const noteSummary = resolved[`note:${actionLink.sourceId}`];
+                    setSourceNote({
+                        id: actionLink.sourceId,
+                        title: noteSummary?.title || 'Source note',
+                    });
+                } else {
+                    setSourceNote(null);
+                }
             } else {
                 setDepSummaries({});
+                setSourceNote(null);
             }
             setError('');
         } catch (caught) {
@@ -136,6 +160,7 @@ export function TaskInspectorSheet({
         setDependsOn([]);
         setBlocks([]);
         setDepSummaries({});
+        setSourceNote(null);
         setTimePage({ items: [], total: 0, limit: 25, offset: 0, hasMore: false });
         setTimePagination({ taskId: inspectedId, offset: 0 });
         setError('');
@@ -186,6 +211,24 @@ export function TaskInspectorSheet({
                                     <span>{projectName ?? 'Project'}</span>
                                     <ArrowUpRight className="size-3 opacity-70" />
                                 </button>
+                                {sourceNote && (
+                                    <button
+                                        type="button"
+                                        className="inline-flex min-h-6 max-w-[190px] items-center gap-1.5 rounded-md border border-primary/25 bg-primary/[0.06] px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/12"
+                                        title={`From note: ${sourceNote.title}`}
+                                        onClick={() => {
+                                            onClose();
+                                            onNavigate({
+                                                view: 'notes',
+                                                recordId: sourceNote.id,
+                                                projectId: task.projectId,
+                                            });
+                                        }}
+                                    >
+                                        <NotebookPen className="size-3 shrink-0" />
+                                        <span className="truncate">From note: {sourceNote.title}</span>
+                                    </button>
+                                )}
                                 <div className="flex items-center gap-1.5">
                                     <Button
                                         type="button"

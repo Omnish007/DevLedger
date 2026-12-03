@@ -67,7 +67,7 @@ export class DesktopWindowManager {
             return;
         }
         const captureWindow = this.createWindow(true);
-        captureWindow.setSize(620, 460);
+        captureWindow.setSize(620, 560);
         if (process.platform !== 'linux' || process.env['DISPLAY'] || process.env['WAYLAND_DISPLAY']) {
             captureWindow.center();
         }
@@ -97,7 +97,7 @@ export class DesktopWindowManager {
         const iconPath = resolveAppIconPath();
         const window = new BrowserWindow({
             width: capture ? 620 : 1440,
-            height: capture ? 460 : 940,
+            height: capture ? 560 : 940,
             minWidth: capture ? 480 : 1080,
             minHeight: capture ? 360 : 700,
             show: false,

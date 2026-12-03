@@ -25,7 +25,8 @@ import {
     listTaskTimeEntriesPage,
     updateTaskTimeEntry,
 } from './operations-time.ts';
-import type { PageRequest, PageResult, RecordSummary } from '../../shared/contracts.js';
+import type { PageRequest, PageResult, ProjectGraphData, RecordSummary } from '../../shared/contracts.js';
+import { buildProjectKnowledgeGraph } from './workspace/knowledge-graph.ts';
 import { mapJob } from './operations-shared.ts';
 import type {
     ActivityRecord,
@@ -93,6 +94,9 @@ export class WorkspaceOperationsService {
     }
     removeLink(linkId: string): void {
         removeEntityLink(this.db, linkId);
+    }
+    getProjectGraph(projectId: string, maxNodes?: number): ProjectGraphData {
+        return buildProjectKnowledgeGraph(this.db, projectId, maxNodes);
     }
 
     addDependency(taskId: string, dependsOnTaskId: string): void {

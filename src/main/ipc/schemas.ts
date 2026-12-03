@@ -93,3 +93,55 @@ export const reminderPageRequest = operationsPageRequest
     .optional();
 export const noInput = z.undefined();
 export const entityType = z.enum(['project', 'note', 'task', 'document', 'contact']);
+export const noteTemplateInput = z.object({
+    name: z.string().trim().min(1).max(120),
+    category: z.string().trim().min(1).max(60).optional(),
+    description: z.string().max(300).optional(),
+    contentMarkdown: z.string().trim().min(1).max(200_000),
+});
+export const noteTemplateUpdate = noteTemplateInput.partial();
+export const taskFromNoteInput = z.object({
+    noteId: idInput,
+    projectId: z.string().uuid().nullable().optional(),
+    title: z.string().trim().min(1).max(200),
+    description: z.string().max(50_000).optional(),
+    priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+    dueDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional(),
+    dueAt: z.string().datetime().nullable().optional(),
+    sourceBlockId: z.string().max(160).optional(),
+    sourceSnippet: z.string().max(500).optional(),
+    allowDuplicate: z.boolean().optional(),
+});
+export const captureTaskInput = taskInput.extend({
+    startTimer: z.boolean().optional(),
+});
+export const bulkTaskAction = z.discriminatedUnion('type', [
+    z.object({
+        type: z.literal('status'),
+        status: z.enum(['not_started', 'in_progress', 'blocked', 'waiting', 'completed', 'cancelled']),
+    }),
+    z.object({ type: z.literal('move_project'), projectId: idInput }),
+    z.object({ type: z.literal('add_tag'), tagId: idInput }),
+    z.object({ type: z.literal('remove_tag'), tagId: idInput }),
+    z.object({ type: z.literal('archive'), archived: z.boolean() }),
+    z.object({ type: z.literal('delete') }),
+]);
+export const bulkNoteAction = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('move_project'), projectId: idInput.nullable() }),
+    z.object({ type: z.literal('add_tag'), tagId: idInput }),
+    z.object({ type: z.literal('remove_tag'), tagId: idInput }),
+    z.object({ type: z.literal('archive'), archived: z.boolean() }),
+    z.object({ type: z.literal('delete') }),
+]);
+export const bulkDocumentAction = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('move_project'), projectId: idInput.nullable() }),
+    z.object({ type: z.literal('add_tag'), tagId: idInput }),
+    z.object({ type: z.literal('remove_tag'), tagId: idInput }),
+    z.object({ type: z.literal('archive'), archived: z.boolean() }),
+    z.object({ type: z.literal('delete') }),
+]);
+export const trashPageRequest = pageRequest.unwrap().extend({ entityType: entityType.optional() }).optional();

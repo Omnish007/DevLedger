@@ -182,11 +182,13 @@ interface TaskFormFooterProps {
 
 export function TaskFormDialogFooter({ errorMessage, busy, submitLabel, onClose }: TaskFormFooterProps) {
     return (
-        <>
+        <div className="shrink-0">
             {errorMessage && (
-                <Alert variant="destructive" className="py-2.5">
-                    <AlertDescription>{errorMessage}</AlertDescription>
-                </Alert>
+                <div className="px-6 pt-3">
+                    <Alert variant="destructive" className="py-2.5">
+                        <AlertDescription>{errorMessage}</AlertDescription>
+                    </Alert>
+                </div>
             )}
             <div className="flex items-center justify-end gap-2 border-t border-border/75 bg-surface-subtle/45 px-6 py-3.5">
                 <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
@@ -196,6 +198,6 @@ export function TaskFormDialogFooter({ errorMessage, busy, submitLabel, onClose 
                     {submitLabel}
                 </Button>
             </div>
-        </>
+        </div>
     );
 }

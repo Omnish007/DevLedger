@@ -6,7 +6,16 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type Database from 'better-sqlite3';
-import type { DocumentRecord, ImportResult, PageRequest, PageResult } from '../../shared/contracts.js';
+import type {
+    BulkActionResult,
+    BulkDocumentAction,
+    DocumentRecord,
+    ImportResult,
+    PageRequest,
+    PageResult,
+} from '../../shared/contracts.js';
+import { executeBulkDocumentAction } from './workspace/bulk.ts';
+import { upsertEntityTrashEntry } from './workspace/trash-helpers.ts';
 import { normalizePage, escapeLikeQuery } from '../../domain/pagination.ts';
 import {
     ALLOWED_EXTENSIONS,
@@ -215,10 +224,11 @@ export class DocumentStorageService {
     listPage(input: PageRequest = {}): PageResult<DocumentRecord> {
         const { limit, offset, query } = normalizePage(input);
         const projectId = input.projectId ?? null;
+        const includeArchived = input.includeArchived === true ? 1 : 0;
         const pattern = `%${escapeLikeQuery(query)}%`;
-        const where = `deleted_at IS NULL AND (? IS NULL OR project_id = ?)
+        const where = `deleted_at IS NULL AND (? = 1 OR archived_at IS NULL) AND (? IS NULL OR project_id = ?)
       AND (? = '' OR title LIKE ? ESCAPE '\\' OR original_name LIKE ? ESCAPE '\\')`;
-        const params = [projectId, projectId, query, pattern, pattern] as const;
+        const params = [includeArchived, projectId, projectId, query, pattern, pattern] as const;
         const totalRow = this.db
             .prepare(`SELECT count(*) AS total FROM documents WHERE ${where}`)
             .get(...params) as { total: number };
@@ -226,7 +236,7 @@ export class DocumentStorageService {
         const rows = this.db
             .prepare(
                 `SELECT id, project_id, title, original_name, media_type, extension, size_bytes, status,
-        created_at, extraction_error, is_encrypted FROM documents WHERE ${where}
+        created_at, archived_at, extraction_error, is_encrypted FROM documents WHERE ${where}
       ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
             )
             .all(...params, limit, offset) as Array<Record<string, unknown>>;
@@ -238,6 +248,102 @@ export class DocumentStorageService {
             offset,
             hasMore: offset + items.length < Number(totalRow.total),
         };
+    }
+
+    softDeleteDocument(id: string): void {
+        const now = new Date().toISOString();
+        const tx = this.db.transaction(() => {
+            const row = this.db
+                .prepare(
+                    'SELECT id, project_id, title, original_name FROM documents WHERE id = ? AND deleted_at IS NULL',
+                )
+                .get(id) as
+                { id: string; project_id: string | null; title: string; original_name: string } | undefined;
+            if (!row) throw new Error('Document not found.');
+            this.db
+                .prepare(
+                    'UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+                )
+                .run(now, now, id);
+            upsertEntityTrashEntry(this.db, {
+                entityType: 'document',
+                entityId: id,
+                title: row.title || row.original_name || 'Untitled document',
+                projectId: row.project_id,
+                deletedAt: now,
+            });
+            this.addActivity(
+                'document',
+                id,
+                'deleted',
+                `Moved document ${row.title || row.original_name} to trash`,
+                now,
+            );
+        });
+        tx.immediate();
+    }
+
+    async removeDocument(id: string): Promise<void> {
+        const row = this.db.prepare('SELECT id, object_relative_path FROM documents WHERE id = ?').get(id) as
+            { id: string; object_relative_path: string } | undefined;
+        if (!row) throw new Error('Document not found.');
+
+        const deleteTx = this.db.transaction(() => {
+            this.db
+                .prepare("DELETE FROM entity_tags WHERE entity_type = 'document' AND entity_id = ?")
+                .run(id);
+            this.db
+                .prepare(
+                    "DELETE FROM entity_links WHERE (source_type = 'document' AND source_id = ?) OR (target_type = 'document' AND target_id = ?)",
+                )
+                .run(id, id);
+            this.db.prepare("DELETE FROM reminders WHERE entity_type = 'document' AND entity_id = ?").run(id);
+            this.db
+                .prepare("DELETE FROM activity_events WHERE entity_type = 'document' AND entity_id = ?")
+                .run(id);
+            this.db
+                .prepare("DELETE FROM background_jobs WHERE target_type = 'document' AND target_id = ?")
+                .run(id);
+            this.db
+                .prepare("DELETE FROM semantic_chunks WHERE source_type = 'document' AND source_id = ?")
+                .run(id);
+            this.db
+                .prepare("DELETE FROM entity_trash WHERE entity_type = 'document' AND entity_id = ?")
+                .run(id);
+            this.db.prepare('DELETE FROM documents WHERE id = ?').run(id);
+        });
+        deleteTx.immediate();
+
+        const stillReferenced = this.db
+            .prepare('SELECT 1 FROM documents WHERE object_relative_path = ? LIMIT 1')
+            .get(row.object_relative_path);
+        if (!stillReferenced) {
+            const objectPath = resolve(this.dataDirectory, row.object_relative_path);
+            if (isPathInside(resolve(this.dataDirectory, 'objects'), objectPath)) {
+                await rm(objectPath, { force: true }).catch(() => undefined);
+            }
+        }
+    }
+
+    bulkDocuments(ids: string[], action: BulkDocumentAction): BulkActionResult {
+        return executeBulkDocumentAction(this.db, ids, action, (entityType, entityId, eventType, summary) =>
+            this.addActivity(entityType, entityId, eventType, summary),
+        );
+    }
+
+    private addActivity(
+        entityType: string,
+        entityId: string,
+        eventType: string,
+        summary: string,
+        createdAt = new Date().toISOString(),
+    ): void {
+        this.db
+            .prepare(
+                `INSERT INTO activity_events (id, entity_type, entity_id, event_type, summary, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?)`,
+            )
+            .run(randomUUID(), entityType, entityId, eventType, summary, createdAt);
     }
 
     resolveDocumentPath(id: string): string {

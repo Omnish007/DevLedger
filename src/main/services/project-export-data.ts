@@ -5,6 +5,10 @@ import { lstat, mkdir, open, rm } from 'node:fs/promises';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type Database from 'better-sqlite3';
+import {
+    SECRET_BLOCK_PLACEHOLDER,
+    stripProtectedBlocksForProcessing,
+} from '../../domain/note-content-policy.ts';
 import { stripControlCharacters } from '../../domain/validation.ts';
 import { isPathInside as inside, sha256File as fileHash } from './fs-safety.ts';
 import type { StreamedFile } from './project-export-streams.ts';
@@ -222,7 +226,19 @@ export function projectExportRows(
     };
     const spec = queries[kind];
     if (!spec) throw new Error(`Unsupported project export query: ${kind}`);
-    return pagedExportRows(db, spec.sql, spec.parameters, signal);
+    const stream = pagedExportRows(db, spec.sql, spec.parameters, signal);
+    if (kind !== 'notes' && kind !== 'versions') return stream;
+    return (async function* () {
+        for await (const row of stream) {
+            yield {
+                ...row,
+                content: stripProtectedBlocksForProcessing(
+                    String(row['content'] ?? ''),
+                    SECRET_BLOCK_PLACEHOLDER,
+                ),
+            };
+        }
+    })();
 }
 
 export function projectExportTableHeaders(db: Database.Database, table: 'tasks' | 'time_entries'): string[] {

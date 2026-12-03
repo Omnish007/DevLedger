@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, nativeTheme, powerMonitor } from 'electron';
 import { resolve } from 'node:path';
 import type Database from 'better-sqlite3';
+import type { WorkspaceMutationTopic } from '../shared/contracts.js';
 import { initializeWorkspaceDatabase } from './workspace-database-startup.js';
 import { resolveWorkspaceDatabasePath } from './workspace-database-startup-core.js';
 import { migrateLegacyUserDataDirectory } from './legacy-user-data-migration.js';
@@ -38,6 +39,7 @@ let vaultService: ReturnType<typeof registerIpcHandlers>['vault'] | null = null;
 let workspaceService: ReturnType<typeof registerIpcHandlers>['workspace'] | null = null;
 let documentStorage: ReturnType<typeof registerIpcHandlers>['documents'] | null = null;
 let backgroundJobs: ReturnType<typeof registerIpcHandlers>['jobs'] | null = null;
+let secretBlocksService: ReturnType<typeof registerIpcHandlers>['secretBlocks'] | null = null;
 let isShuttingDown = false;
 let automaticBackups: AutomaticBackupManager | null = null;
 let shutdownAfterBackup = false;
@@ -49,10 +51,17 @@ function deliverDueReminders(): void {
     void reminderDelivery?.deliver();
 }
 
+function broadcastWorkspaceMutation(topics: WorkspaceMutationTopic[]): void {
+    for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send('workspace:mutated', topics);
+    }
+}
+
 function notifyVaultLocked(): void {
     for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send('vault:auto-locked');
     }
+    broadcastWorkspaceMutation(['vault']);
 }
 
 function lockVaultForScreenLock(): void {
@@ -122,11 +131,27 @@ async function initialize(): Promise<void> {
         onDeliverDueReminders: () => reminderDelivery?.deliver() ?? Promise.resolve([]),
         onDispatchNotifications: (items) =>
             dispatchDeliveredNotifications(items, windowManager.openMainWindow, () => isShuttingDown),
+        onWorkspaceMutated: broadcastWorkspaceMutation,
+        runAutomaticBackupNow: async () => {
+            if (!automaticBackups) {
+                return { triggered: false, reason: 'Automatic backup manager is unavailable.' };
+            }
+            try {
+                await automaticBackups.runIfDue(true);
+                return { triggered: true };
+            } catch (error) {
+                return {
+                    triggered: false,
+                    reason: error instanceof Error ? error.message : 'Automatic backup failed.',
+                };
+            }
+        },
     });
     vaultService = services.vault;
     workspaceService = services.workspace;
     documentStorage = services.documents;
     backgroundJobs = services.jobs;
+    secretBlocksService = services.secretBlocks;
     backupJobScheduler = new AutomaticBackupJobScheduler(services.jobs);
     if (!database) throw new Error('Database unavailable after initialization.');
     reminderDelivery = new ReminderDeliveryController(
@@ -255,6 +280,8 @@ app.on('before-quit', (event) => {
             void (async () => {
                 windowManager.unregisterShortcuts();
                 vaultService?.lock();
+                secretBlocksService?.dispose();
+                secretBlocksService = null;
                 await documentStorage?.cleanupDecryptedTemporaryFiles();
                 reminderDelivery?.stop();
                 if (reminderInterval) clearInterval(reminderInterval);

@@ -6,7 +6,7 @@ import { showOpenDialogForEvent } from './dialogs.ts';
 import { idInput, pageRequest } from './schemas.ts';
 
 export function registerDocumentHandlers(register: IpcRegistrar, context: IpcHandlerContext): void {
-    const { documents } = context;
+    const { documents, dependencies } = context;
     register('documents:listPage', pageRequest, (input) => documents.listPage((input ?? {}) as PageRequest));
     register(
         'documents:import',
@@ -20,7 +20,13 @@ export function registerDocumentHandlers(register: IpcRegistrar, context: IpcHan
                 ],
             });
             if (selection.canceled || selection.filePaths.length === 0) return null;
-            return documents.importFromPath(selection.filePaths[0]!, projectId ?? null, protectWithVault);
+            const imported = await documents.importFromPath(
+                selection.filePaths[0]!,
+                projectId ?? null,
+                protectWithVault,
+            );
+            dependencies.onWorkspaceMutated?.(['document']);
+            return imported;
         },
     );
     register('documents:open', idInput, async (id) => {
@@ -30,5 +36,9 @@ export function registerDocumentHandlers(register: IpcRegistrar, context: IpcHan
             if (opened.temporary) await documents.removeTemporaryFile(opened.path);
             throw new Error(`The document could not be opened: ${openError}`);
         }
+    });
+    register('documents:remove', idInput, (id) => {
+        documents.softDeleteDocument(id);
+        dependencies.onWorkspaceMutated?.(['document', 'trash']);
     });
 }

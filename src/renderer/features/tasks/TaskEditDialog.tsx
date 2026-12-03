@@ -30,7 +30,7 @@ export function TaskEditDialog({ task, form, busy, error, selectedParentLabel, o
             }}
         >
             <DialogContent
-                className="w-[min(94vw,660px)] gap-0 overflow-hidden rounded-xl p-0"
+                className="flex max-h-[88vh] w-[min(94vw,660px)] flex-col gap-0 overflow-hidden rounded-xl p-0"
                 onEscapeKeyDown={(e) => {
                     if (busy) e.preventDefault();
                 }}
@@ -41,7 +41,7 @@ export function TaskEditDialog({ task, form, busy, error, selectedParentLabel, o
                     if (busy) e.preventDefault();
                 }}
             >
-                <DialogHeader className="border-b border-border/75 bg-surface-subtle/35 px-6 py-4 pr-12">
+                <DialogHeader className="shrink-0 border-b border-border/75 bg-surface-subtle/35 px-6 py-4 pr-12">
                     <div className="flex items-center gap-3">
                         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
                             <Pencil className="size-4" aria-hidden="true" />
@@ -53,8 +53,12 @@ export function TaskEditDialog({ task, form, busy, error, selectedParentLabel, o
                     </div>
                 </DialogHeader>
                 {task && (
-                    <form onSubmit={onSave} noValidate>
-                        <div className="space-y-5 px-6 py-5">
+                    <form
+                        onSubmit={onSave}
+                        noValidate
+                        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                    >
+                        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
                             <TaskTextFields
                                 titleProps={form.register('title')}
                                 titleError={form.formState.errors.title?.message}

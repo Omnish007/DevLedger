@@ -191,11 +191,36 @@ export function useWorkspaceSession(captureWindow: boolean) {
 
     useEffect(() => {
         if (captureWindow) return;
-        return window.devLedger.vault.onAutoLock(() => {
+        const offAutoLock = window.devLedger.vault.onAutoLock(() => {
             setVaultStatus({ configured: true, unlocked: false });
             toast.message('Protected content vault locked after inactivity.');
         });
-    }, [captureWindow]);
+        const offMutated = window.devLedger.events.onWorkspaceMutated((topics) => {
+            if (topics.includes('vault')) {
+                void window.devLedger.vault
+                    .status()
+                    .then((status) => setVaultStatus(status))
+                    .catch(() => undefined);
+            }
+            if (topics.includes('settings')) {
+                void window.devLedger.settings
+                    .getAll()
+                    .then((rows) => setSettings(rows))
+                    .catch(() => undefined);
+            }
+            if (
+                topics.some((topic) =>
+                    ['timer', 'task', 'project', 'note', 'document', 'contact', 'trash'].includes(topic),
+                )
+            ) {
+                void refreshAll().catch(() => undefined);
+            }
+        });
+        return () => {
+            offAutoLock();
+            offMutated();
+        };
+    }, [captureWindow, refreshAll]);
 
     const theme = settings['theme'];
     const isDarkTheme = theme === 'dark' || (theme !== 'light' && systemPrefersDark);

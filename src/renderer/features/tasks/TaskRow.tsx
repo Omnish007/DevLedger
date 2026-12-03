@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
     AlertCircle,
     CalendarClock,
@@ -25,6 +26,7 @@ import type {
 } from '@shared/contracts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatDate } from '@/lib/utils';
 import { statuses } from './task-form-schema';
@@ -40,6 +42,8 @@ interface TaskRowProps {
     activeTimer: ActiveTimerRecord | null;
     relations?: TaskRelationSummary | undefined;
     busy: boolean;
+    selected?: boolean | undefined;
+    onToggleSelect?: ((id: string, shiftKey: boolean) => void) | undefined;
     onToggleCollapse: (id: string) => void;
     onInspect: (id: string) => void;
     onStatusChange: (id: string, status: TaskStatus) => void;
@@ -60,6 +64,8 @@ export function TaskRow({
     activeTimer,
     relations,
     busy,
+    selected = false,
+    onToggleSelect,
     onToggleCollapse,
     onInspect,
     onStatusChange,
@@ -69,6 +75,7 @@ export function TaskRow({
     onDelete,
     onNavigateTarget,
 }: TaskRowProps) {
+    const shiftKeyRef = useRef(false);
     const isCompleted = task.status === 'completed';
     const isRunning = activeTimer?.taskId === task.id;
     const rawDue = task.dueDate ?? task.dueAt;
@@ -91,28 +98,28 @@ export function TaskRow({
             className={`task-row group grid h-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-border/65 px-3 @[680px]:grid-cols-[minmax(180px,1.5fr)_116px_132px_78px_98px_98px] @[680px]:gap-2.5 @[680px]:px-4 ${contextOnly ? 'bg-surface-subtle/40 opacity-80' : ''} ${isRunning ? 'bg-primary/[0.04]' : ''}`}
         >
             <div className="flex min-w-0 items-center gap-2">
+                {onToggleSelect && (
+                    <Checkbox
+                        checked={selected}
+                        aria-label={`Select task ${task.title}`}
+                        className="shrink-0"
+                        onClick={(event) => {
+                            shiftKeyRef.current = event.shiftKey;
+                            event.stopPropagation();
+                        }}
+                        onCheckedChange={() => {
+                            const withShift = shiftKeyRef.current;
+                            shiftKeyRef.current = false;
+                            onToggleSelect(task.id, withShift);
+                        }}
+                    />
+                )}
                 {depth > 0 && (
                     <span
                         className="h-4 shrink-0 border-l border-border/70"
                         style={{ width: `${Math.min(depth, 5) * 14}px` }}
                         aria-hidden="true"
                     />
-                )}
-                {hasChildren ? (
-                    <button
-                        type="button"
-                        className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-                        aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${task.title}`}
-                        onClick={() => onToggleCollapse(task.id)}
-                    >
-                        {collapsed ? (
-                            <ChevronRight className="size-3.5" />
-                        ) : (
-                            <ChevronDown className="size-3.5" />
-                        )}
-                    </button>
-                ) : (
-                    <span className="size-6 shrink-0" aria-hidden="true" />
                 )}
                 <button
                     type="button"
@@ -135,7 +142,7 @@ export function TaskRow({
                     )}
                 </button>
                 <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                         <button
                             type="button"
                             onClick={() => onInspect(task.id)}
@@ -143,6 +150,21 @@ export function TaskRow({
                         >
                             {task.title}
                         </button>
+                        {hasChildren && (
+                            <button
+                                type="button"
+                                className="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                                aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${task.title}`}
+                                title={collapsed ? 'Show subtasks' : 'Hide subtasks'}
+                                onClick={() => onToggleCollapse(task.id)}
+                            >
+                                {collapsed ? (
+                                    <ChevronRight className="size-3.5" />
+                                ) : (
+                                    <ChevronDown className="size-3.5" />
+                                )}
+                            </button>
+                        )}
                         {isRunning && (
                             <Badge variant="info" className="shrink-0">
                                 Running

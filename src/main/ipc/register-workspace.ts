@@ -2,27 +2,48 @@ import { BrowserWindow, nativeTheme } from 'electron';
 import { z } from 'zod';
 import type {
     AppMetadata,
+    BulkDocumentAction,
+    BulkNoteAction,
+    BulkTaskAction,
     ContactInput,
+    EntityType,
     NoteInput,
+    NoteTemplateInput,
     PageRequest,
     ProjectInput,
     ProjectStatus,
+    TaskFromNoteInput,
     TaskInput,
     TaskStatus,
 } from '../../shared/contracts.ts';
+import {
+    emptyWorkspaceTrash,
+    listTrashPage,
+    purgeFromTrash,
+    restoreFromTrash,
+} from '../services/workspace/trash.ts';
 import type { IpcHandlerContext, IpcRegistrar } from './contracts.ts';
 import { showOpenDialogForEvent, showSaveDialogForEvent } from './dialogs.ts';
 import {
+    bulkDocumentAction,
+    bulkNoteAction,
+    bulkTaskAction,
+    captureTaskInput,
     contactInput,
+    entityType,
     idInput,
     noInput,
     noteInput,
+    noteTemplateInput,
+    noteTemplateUpdate,
     noteUpdate,
     pageRequest,
     projectInput,
     projectUpdate,
+    taskFromNoteInput,
     taskInput,
     taskUpdate,
+    trashPageRequest,
 } from './schemas.ts';
 import { isQuickCaptureShortcut } from '../../domain/keyboard-shortcuts.ts';
 
@@ -155,13 +176,38 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
         ]),
         ([id, input]) => vault.saveLockedNote(id, input),
     );
-    register('notes:create', noteInput, (input) => workspace.createNote(input as NoteInput));
-    register('notes:update', z.tuple([idInput, noteUpdate]), ([id, input]) =>
-        workspace.updateNote(id, input as Partial<NoteInput>),
-    );
-    register('notes:remove', idInput, (id) => workspace.removeNote(id));
-    register('capture:save', noteInput, (input, event) => {
+    register('notes:create', noteInput, (input) => {
         const note = workspace.createNote(input as NoteInput);
+        dependencies.onWorkspaceMutated?.(['note']);
+        return note;
+    });
+    register('notes:update', z.tuple([idInput, noteUpdate]), ([id, input]) => {
+        const note = workspace.updateNote(id, input as Partial<NoteInput>);
+        dependencies.onWorkspaceMutated?.(['note']);
+        return note;
+    });
+    register('notes:remove', idInput, (id) => {
+        workspace.removeNote(id);
+        dependencies.onWorkspaceMutated?.(['note', 'trash']);
+    });
+
+    register('templates:list', noInput, () => workspace.listNoteTemplates());
+    register('templates:create', noteTemplateInput, (input) => {
+        const created = workspace.createNoteTemplate(input as NoteTemplateInput);
+        dependencies.onWorkspaceMutated?.(['settings']);
+        return created;
+    });
+    register('templates:update', z.tuple([idInput, noteTemplateUpdate]), ([id, input]) => {
+        const updated = workspace.updateNoteTemplate(id, input as Partial<NoteTemplateInput>);
+        dependencies.onWorkspaceMutated?.(['settings']);
+        return updated;
+    });
+    register('templates:remove', idInput, (id) => {
+        workspace.deleteNoteTemplate(id);
+        dependencies.onWorkspaceMutated?.(['settings']);
+    });
+
+    const closeIfCaptureWindow = (event: Electron.IpcMainInvokeEvent) => {
         const senderWindow = BrowserWindow.fromWebContents(event.sender);
         const isCaptureWindow =
             Boolean(senderWindow?.getTitle().startsWith('Quick capture')) ||
@@ -171,7 +217,23 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
                 if (!senderWindow.isDestroyed()) senderWindow.close();
             });
         }
+    };
+
+    register('capture:save', noteInput, (input, event) => {
+        const note = workspace.createNote(input as NoteInput);
+        closeIfCaptureWindow(event);
+        dependencies.onWorkspaceMutated?.(['note']);
         return note;
+    });
+    register('capture:saveTask', captureTaskInput, (input, event) => {
+        const { startTimer, ...taskFields } = input;
+        const task = workspace.createTask(taskFields as TaskInput);
+        if (startTimer) {
+            workspace.startTimer(task.id);
+        }
+        closeIfCaptureWindow(event);
+        dependencies.onWorkspaceMutated?.(startTimer ? ['task', 'timer'] : ['task']);
+        return task;
     });
     register('capture:open', noInput, () => dependencies.openQuickCapture?.());
 
@@ -181,13 +243,38 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
     register('tasks:relationSummaries', z.array(idInput).max(200), (ids) =>
         workspace.getTaskRelationSummaries(ids),
     );
-    register('tasks:create', taskInput, (input) => workspace.createTask(input as TaskInput));
-    register('tasks:update', z.tuple([idInput, taskUpdate]), ([id, input]) =>
-        workspace.updateTask(id, input as Partial<TaskInput> & { status?: TaskStatus | undefined }),
-    );
-    register('tasks:remove', idInput, (id) => workspace.removeTask(id));
-    register('tasks:startTimer', idInput, (id) => workspace.startTimer(id));
-    register('tasks:stopTimer', idInput, (id) => workspace.stopTimer(id));
+    register('tasks:create', taskInput, (input) => {
+        const task = workspace.createTask(input as TaskInput);
+        dependencies.onWorkspaceMutated?.(['task']);
+        return task;
+    });
+    register('tasks:createFromNote', taskFromNoteInput, (input) => {
+        const result = workspace.createTaskFromNote(input as TaskFromNoteInput);
+        dependencies.onWorkspaceMutated?.(['task', 'note']);
+        return result;
+    });
+    register('tasks:update', z.tuple([idInput, taskUpdate]), ([id, input]) => {
+        const task = workspace.updateTask(
+            id,
+            input as Partial<TaskInput> & { status?: TaskStatus | undefined },
+        );
+        dependencies.onWorkspaceMutated?.(['task']);
+        return task;
+    });
+    register('tasks:remove', idInput, (id) => {
+        workspace.removeTask(id);
+        dependencies.onWorkspaceMutated?.(['task', 'trash']);
+    });
+    register('tasks:startTimer', idInput, (id) => {
+        const entryId = workspace.startTimer(id);
+        dependencies.onWorkspaceMutated?.(['timer', 'task']);
+        return entryId;
+    });
+    register('tasks:stopTimer', idInput, (id) => {
+        const seconds = workspace.stopTimer(id);
+        dependencies.onWorkspaceMutated?.(['timer', 'task']);
+        return seconds;
+    });
     register('tasks:activeTimer', noInput, () => workspace.getActiveTimer());
     register(
         'tasks:resolveTimerRecovery',
@@ -195,14 +282,64 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
         ([taskId, action, endedAt]) => workspace.resolveTimerRecovery(taskId, action, endedAt),
     );
 
+    register('bulk:tasks', z.tuple([z.array(idInput).max(200), bulkTaskAction]), ([ids, action]) => {
+        const result = workspace.bulkTasks(ids, action as BulkTaskAction);
+        dependencies.onWorkspaceMutated?.(action.type === 'delete' ? ['task', 'trash'] : ['task']);
+        return result;
+    });
+    register('bulk:notes', z.tuple([z.array(idInput).max(200), bulkNoteAction]), ([ids, action]) => {
+        const result = workspace.bulkNotes(ids, action as BulkNoteAction);
+        dependencies.onWorkspaceMutated?.(action.type === 'delete' ? ['note', 'trash'] : ['note']);
+        return result;
+    });
+    register('bulk:documents', z.tuple([z.array(idInput).max(200), bulkDocumentAction]), ([ids, action]) => {
+        const result = documents.bulkDocuments(ids, action as BulkDocumentAction);
+        dependencies.onWorkspaceMutated?.(action.type === 'delete' ? ['document', 'trash'] : ['document']);
+        return result;
+    });
+
+    register('trash:listPage', trashPageRequest, (input) =>
+        listTrashPage(
+            dependencies.db,
+            (input ?? {}) as PageRequest & { entityType?: EntityType | undefined },
+        ),
+    );
+    register(
+        'trash:restore',
+        z.tuple([entityType, idInput, z.string().uuid().nullable().optional()]),
+        ([type, entityId, targetProjectId]) => {
+            restoreFromTrash(dependencies.db, type, entityId, targetProjectId);
+            dependencies.onWorkspaceMutated?.([type, 'trash']);
+        },
+    );
+    register('trash:purge', z.tuple([entityType, idInput]), async ([type, entityId]) => {
+        await purgeFromTrash(dependencies.db, documents, type, entityId);
+        dependencies.onWorkspaceMutated?.(['trash']);
+    });
+    register('trash:empty', noInput, async () => {
+        const res = await emptyWorkspaceTrash(dependencies.db, documents);
+        dependencies.onWorkspaceMutated?.(['trash']);
+        return res;
+    });
+
     register('vault:status', noInput, () => vault.status());
-    register('vault:setup', z.string().min(12).max(1024), (passphrase) => vault.setup(passphrase));
-    register('vault:unlock', z.tuple([z.string().min(1).max(1024), z.boolean()]), ([secret, recovery]) =>
-        recovery ? vault.unlockWithRecoveryKey(secret) : vault.unlockWithPassphrase(secret),
+    register('vault:setup', z.string().min(12).max(1024), async (passphrase) => {
+        const res = await vault.setup(passphrase);
+        dependencies.onWorkspaceMutated?.(['vault']);
+        return res;
+    });
+    register(
+        'vault:unlock',
+        z.tuple([z.string().min(1).max(1024), z.boolean()]),
+        async ([secret, recovery]) => {
+            await (recovery ? vault.unlockWithRecoveryKey(secret) : vault.unlockWithPassphrase(secret));
+            dependencies.onWorkspaceMutated?.(['vault']);
+        },
     );
     register('vault:lock', noInput, async () => {
         vault.lock();
         await documents.cleanupDecryptedTemporaryFiles();
+        dependencies.onWorkspaceMutated?.(['vault']);
     });
     register('vault:changePassphrase', z.string().min(12).max(1024), (passphrase) =>
         vault.changePassphrase(passphrase),

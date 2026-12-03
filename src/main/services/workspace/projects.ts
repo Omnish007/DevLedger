@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/contracts.js';
 import { normalizePage, escapeLikeQuery } from '../../../domain/pagination.ts';
 import { WorkspaceContactsService } from './contacts.ts';
+import { closeActiveTimerForTask, upsertEntityTrashEntry } from './trash-helpers.ts';
 
 import { nowIso, mapProject } from './base.ts';
 
@@ -121,5 +122,43 @@ export class WorkspaceProjectsService extends WorkspaceContactsService {
         const project = this.getProject(id);
         if (!project) throw new Error('Project restore could not be verified.');
         return project;
+    }
+
+    removeProject(id: string): void {
+        const now = nowIso();
+        const tx = this.db.transaction(() => {
+            const project = this.db
+                .prepare('SELECT id, name FROM projects WHERE id = ? AND deleted_at IS NULL')
+                .get(id) as { id: string; name: string } | undefined;
+            if (!project) throw new Error('Project not found.');
+
+            const activeTasks = this.db
+                .prepare('SELECT id, title FROM tasks WHERE project_id = ? AND deleted_at IS NULL')
+                .all(id) as Array<{ id: string; title: string }>;
+            for (const task of activeTasks) {
+                closeActiveTimerForTask(this.db, task.id, now);
+                this.db
+                    .prepare(
+                        'UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+                    )
+                    .run(now, now, task.id);
+            }
+
+            this.db
+                .prepare(
+                    'UPDATE projects SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+                )
+                .run(now, now, id);
+            upsertEntityTrashEntry(this.db, {
+                entityType: 'project',
+                entityId: id,
+                title: project.name,
+                projectId: id,
+                deletedAt: now,
+                metadata: { cascadeTaskIds: activeTasks.map((task) => task.id) },
+            });
+            this.addActivity('project', id, 'deleted', `Moved project ${project.name} to trash`);
+        });
+        tx.immediate();
     }
 }

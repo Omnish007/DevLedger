@@ -1,7 +1,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ListTodo, Plus } from 'lucide-react';
+import { Archive, ListTodo, Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import type {
     ActiveTimerRecord,
     TaskInput,
@@ -11,6 +12,7 @@ import type {
     WorkspaceNavigationTarget,
 } from '@shared/contracts';
 import { parseSmartDate } from '@domain/smart-date';
+import { BulkActionBar } from '@/components/shared/BulkActionBar';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageControls } from '@/components/shared/PageControls';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
@@ -19,6 +21,7 @@ import { useConfirm } from '@/components/shared/confirm-context';
 import { VirtualList } from '@/components/shared/VirtualList';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useMultiSelect } from '@/hooks/useMultiSelect';
 import { friendlyError } from '@/lib/utils';
 import { TaskActiveTimerBanner } from './TaskActiveTimerBanner';
 import { TaskCreateDialog } from './TaskCreateDialog';
@@ -55,6 +58,7 @@ function resolveDueDate(value: string) {
 interface Props {
     focusTaskId?: string | undefined;
     initialProjectId?: string | null | undefined;
+    initialAction?: string | undefined;
     onConsumeFocus?: () => void;
     onCreate: (input: TaskInput) => Promise<TaskRecord>;
     onUpdate: (id: string, input: Partial<TaskInput> & { status?: TaskStatus }) => Promise<TaskRecord>;
@@ -76,6 +80,7 @@ const PAGE_SIZE = 50;
 export function TasksPage({
     focusTaskId,
     initialProjectId,
+    initialAction,
     onConsumeFocus,
     onCreate,
     onUpdate,
@@ -88,6 +93,8 @@ export function TasksPage({
     onNavigateTarget,
 }: Props) {
     const confirm = useConfirm();
+    const selection = useMultiSelect();
+    const [showArchived, setShowArchived] = useState(false);
     const [projectId, setProjectId] = useState(initialProjectId || 'all');
     const [query, setQuery] = useState('');
     const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase());
@@ -145,9 +152,21 @@ export function TasksPage({
             setProjectId(initialProjectId);
             setPageOffset(0);
         }
+        if (initialAction === 'new-task') {
+            createTaskForm.reset({
+                title: '',
+                projectId: initialProjectId || '',
+                parentId: '',
+                dueAt: '',
+                estimate: '',
+                priority: 'medium',
+                description: '',
+            });
+            setCreateOpen(true);
+        }
         if (focusTaskId) setInspectedTaskId(focusTaskId);
-        if (initialProjectId || focusTaskId) onConsumeFocus?.();
-    }, [initialProjectId, focusTaskId, onConsumeFocus]);
+        if (initialProjectId || focusTaskId || initialAction) onConsumeFocus?.();
+    }, [initialProjectId, focusTaskId, initialAction, onConsumeFocus, createTaskForm]);
 
     const loadPage = useCallback(
         async (requestedOffset = pageOffset) => {
@@ -160,6 +179,7 @@ export function TasksPage({
                     projectId: projectId === 'all' ? null : projectId,
                     query: deferredQuery,
                     status: viewTab === 'active' ? undefined : viewTab,
+                    includeArchived: showArchived,
                     includeCompleted: showCompleted,
                 });
                 if (requestId === pageRequest.current) {
@@ -187,7 +207,7 @@ export function TasksPage({
                 if (requestId === pageRequest.current) setPageLoading(false);
             }
         },
-        [deferredQuery, pageOffset, projectId, showCompleted, viewTab],
+        [deferredQuery, pageOffset, projectId, showArchived, showCompleted, viewTab],
     );
 
     useEffect(() => {
@@ -478,12 +498,42 @@ export function TasksPage({
                         className="w-48"
                     />
                 </div>
-                {(viewTab !== 'active' || query || projectId !== 'all') && (
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                        {orderedVisible.length} matching
-                    </span>
-                )}
+                <div className="flex items-center gap-2">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={showArchived ? 'secondary' : 'outline'}
+                        className="h-8 gap-1.5 text-xs"
+                        onClick={() => {
+                            setPageOffset(0);
+                            setShowArchived((prev) => !prev);
+                        }}
+                    >
+                        <Archive className="size-3.5" />
+                        {showArchived ? 'Showing archived' : 'Show archived'}
+                    </Button>
+                    {(viewTab !== 'active' || query || projectId !== 'all') && (
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                            {orderedVisible.length} matching
+                        </span>
+                    )}
+                </div>
             </div>
+
+            <BulkActionBar
+                entityKind="task"
+                selectedIds={selection.selectedIds}
+                visibleIds={orderedVisible.map((entry) => entry.task.id)}
+                showingArchived={showArchived}
+                onSelectAll={() => selection.selectAll(orderedVisible.map((entry) => entry.task.id))}
+                onClear={selection.clear}
+                onExecuted={async (result) => {
+                    selection.clear();
+                    toast.success(result.summary);
+                    await Promise.all([refresh(), loadPage()]);
+                }}
+                onError={(message) => setError(message)}
+            />
 
             <div className="workspace-surface task-queue @container overflow-hidden rounded-[var(--workspace-radius)]">
                 <div className="hidden grid-cols-[minmax(180px,1.5fr)_116px_132px_78px_98px_98px] gap-2.5 border-b border-border bg-surface-subtle/60 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground @[680px]:grid">
@@ -532,6 +582,14 @@ export function TasksPage({
                                 activeTimer={activeTimer}
                                 relations={relationSummaries[task.id]}
                                 busy={busyId === task.id}
+                                selected={selection.selectedSet.has(task.id)}
+                                onToggleSelect={(id, shiftKey) =>
+                                    selection.toggleOne(
+                                        id,
+                                        shiftKey,
+                                        orderedVisible.map((entry) => entry.task.id),
+                                    )
+                                }
                                 onToggleCollapse={(id) =>
                                     setCollapsedIds((c) => {
                                         const n = new Set(c);

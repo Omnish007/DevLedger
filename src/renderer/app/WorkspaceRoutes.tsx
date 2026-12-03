@@ -39,6 +39,7 @@ const SettingsPage = lazy(() =>
 const ContactsPage = lazy(() =>
     import('@/features/contacts/ContactsPage').then((m) => ({ default: m.ContactsPage })),
 );
+const TrashPage = lazy(() => import('@/features/trash/TrashPage').then((m) => ({ default: m.TrashPage })));
 
 interface WorkspaceRoutesProps {
     activeView: WorkspaceViewId;
@@ -234,12 +235,16 @@ export function WorkspaceRoutes({
                     }}
                     onRegisterFlush={onRegisterNotesFlush}
                     onNavigateTarget={(target) => void onNavigateTarget(target)}
+                    onRefreshVaultStatus={async () => {
+                        setVaultStatus(await window.devLedger.vault.status());
+                    }}
                 />
             )}
             {activeView === 'tasks' && (
                 <TasksPage
                     focusTaskId={navTarget.recordId}
                     initialProjectId={navTarget.projectId}
+                    initialAction={navTarget.action}
                     onConsumeFocus={() => setNavTarget({ view: 'tasks' })}
                     onCreate={async (i: TaskInput) => {
                         const t = await window.devLedger.tasks.create(i);
@@ -375,6 +380,7 @@ export function WorkspaceRoutes({
                     onNavigateTarget={(target) => void onNavigateTarget(target)}
                 />
             )}
+            {activeView === 'trash' && <TrashPage refreshWorkspace={onRefreshAll} />}
         </Suspense>
     );
 }

@@ -1,3 +1,5 @@
+import { stripProtectedBlocksForProcessing } from './note-content-policy.ts';
+
 const MARK_OPEN = '\uE001';
 const MARK_CLOSE = '\uE002';
 
@@ -23,7 +25,7 @@ export function stripControlChars(value: string): string {
 /** Converts rich-text note HTML (including truncated SQLite FTS snippets) into clean plain text. */
 export function stripHtmlToPlainText(value: string, options: { preserveMark?: boolean } = {}): string {
     if (!value) return '';
-    let text = value.replaceAll(MARK_OPEN, '').replaceAll(MARK_CLOSE, '');
+    let text = stripProtectedBlocksForProcessing(value).replaceAll(MARK_OPEN, '').replaceAll(MARK_CLOSE, '');
     if (options.preserveMark) {
         text = text.replace(/<mark>/gi, MARK_OPEN).replace(/<\/mark>/gi, MARK_CLOSE);
     }
