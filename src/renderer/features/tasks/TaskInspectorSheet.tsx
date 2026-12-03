@@ -22,6 +22,7 @@ import type {
     TimeEntryRecord,
     WorkspaceNavigationTarget,
 } from '@shared/contracts';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -311,12 +312,10 @@ export function TaskInspectorSheet({
                             </div>
 
                             {error && (
-                                <p
-                                    role="alert"
-                                    className="rounded-xl border border-danger/20 bg-danger-subtle px-3.5 py-2.5 text-xs text-danger-foreground"
-                                >
-                                    {error}
-                                </p>
+                                <Alert variant="destructive">
+                                    <AlertTriangle className="size-4" />
+                                    <AlertDescription>{error}</AlertDescription>
+                                </Alert>
                             )}
 
                             <div className="rounded-xl border border-border/80 bg-surface-subtle/30 p-3.5">
@@ -330,6 +329,7 @@ export function TaskInspectorSheet({
                                         </label>
                                         <NativeSelect
                                             id="task-inspector-status"
+                                            size="sm"
                                             value={task.status}
                                             onChange={(e) =>
                                                 void onUpdate(task.id, {
@@ -345,7 +345,7 @@ export function TaskInspectorSheet({
                                                         ),
                                                     )
                                             }
-                                            className="h-8 w-full text-xs"
+                                            className="w-full"
                                         >
                                             {statuses.map((item) => (
                                                 <NativeSelectOption key={item.value} value={item.value}>
@@ -363,6 +363,7 @@ export function TaskInspectorSheet({
                                         </label>
                                         <NativeSelect
                                             id="task-inspector-priority"
+                                            size="sm"
                                             value={task.priority}
                                             onChange={(e) =>
                                                 void onUpdate(task.id, {
@@ -378,7 +379,7 @@ export function TaskInspectorSheet({
                                                         ),
                                                     )
                                             }
-                                            className="h-8 w-full text-xs"
+                                            className="w-full"
                                         >
                                             {(['low', 'medium', 'high', 'urgent'] as const).map((level) => (
                                                 <NativeSelectOption

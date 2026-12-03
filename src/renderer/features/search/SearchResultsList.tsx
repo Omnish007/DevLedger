@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { FileText, FolderKanban, HelpCircle, ListTodo, NotebookPen, Users } from 'lucide-react';
 import type { EntityType, SearchResult } from '@shared/contracts';
 import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import {
     Pagination,
     PaginationContent,
@@ -131,7 +132,7 @@ export function SearchResultsList({
                                 aria-selected={active}
                                 disabled={isEmptyType}
                                 onClick={() => onTypeFilterChange(item.id)}
-                                className={`-mb-px inline-flex min-h-9 items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs transition-colors ${active ? 'border-primary font-semibold text-foreground' : isEmptyType ? 'cursor-default border-transparent text-muted-foreground/45 opacity-60' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                                className={`-mb-px inline-flex min-h-9 items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'cursor-pointer border-primary font-semibold text-foreground' : isEmptyType ? 'cursor-default border-transparent text-muted-foreground/45 opacity-60' : 'cursor-pointer border-transparent text-muted-foreground hover:text-foreground'}`}
                             >
                                 <span>{item.label}</span>
                                 {count > 0 && (
@@ -186,7 +187,7 @@ export function SearchResultsList({
                             <button
                                 type="button"
                                 onClick={() => onOpenResult(result)}
-                                className="mt-1 inline-flex min-h-6 max-w-full items-center truncate text-left text-base font-medium text-primary hover:underline"
+                                className="mt-1 inline-flex min-h-6 max-w-full cursor-pointer items-center truncate rounded-sm text-left text-base font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 {result.title}
                             </button>
@@ -197,12 +198,14 @@ export function SearchResultsList({
                     );
                 })}
                 {!busy && !filteredCount && !error && (
-                    <div className="py-12 text-center">
-                        <p className="text-sm font-medium">No matching results</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            Try different keywords, operators, or clear project filter.
-                        </p>
-                    </div>
+                    <Empty className="border-none py-12">
+                        <EmptyHeader>
+                            <EmptyTitle className="text-base">No matching results</EmptyTitle>
+                            <EmptyDescription>
+                                Try different keywords, operators, or clear project filter.
+                            </EmptyDescription>
+                        </EmptyHeader>
+                    </Empty>
                 )}
             </div>
 

@@ -12,7 +12,7 @@ import type {
 import { useConfirm } from '@/components/shared/confirm-context';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { friendlyError } from '@/lib/utils';
+import { cn, friendlyError } from '@/lib/utils';
 
 type BulkEntityKind = 'task' | 'note' | 'document';
 
@@ -59,8 +59,10 @@ export function BulkActionBar({
     const [targetTagId, setTargetTagId] = useState('');
     const [busy, setBusy] = useState(false);
 
+    const hasSelection = selectedIds.length > 0;
+
     useEffect(() => {
-        if (selectedIds.length === 0) return;
+        if (!hasSelection) return;
         let active = true;
         void Promise.all([
             window.devLedger.projects.listPage({ limit: 100, offset: 0 }),
@@ -70,15 +72,15 @@ export function BulkActionBar({
                 if (!active) return;
                 setProjects(projPage.items);
                 setTags(tagPage.items);
-                if (!targetTagId && tagPage.items.length > 0) {
-                    setTargetTagId(tagPage.items[0]!.id);
+                if (tagPage.items.length > 0) {
+                    setTargetTagId((prev) => prev || tagPage.items[0]!.id);
                 }
             })
             .catch(() => undefined);
         return () => {
             active = false;
         };
-    }, [selectedIds.length, targetTagId]);
+    }, [hasSelection]);
 
     if (selectedIds.length === 0) return null;
 
@@ -113,7 +115,10 @@ export function BulkActionBar({
         <div
             role="region"
             aria-label="Bulk actions"
-            className={`flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2 text-xs ${compact ? 'text-[11px]' : ''}`}
+            className={cn(
+                'flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2 text-xs',
+                compact && 'gap-1.5 px-2.5 py-1.5',
+            )}
         >
             <div className="flex items-center gap-1.5 font-semibold text-foreground">
                 <CheckSquare className="size-3.5 text-primary" />
@@ -123,7 +128,7 @@ export function BulkActionBar({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-1.5 text-[11px]"
+                        className="h-7 px-2 text-xs"
                         onClick={onSelectAll}
                     >
                         Select visible ({visibleIds.length})
@@ -135,10 +140,11 @@ export function BulkActionBar({
                 {entityKind === 'task' && (
                     <div className="inline-flex items-center gap-1">
                         <NativeSelect
+                            size="sm"
                             aria-label="Bulk task status"
                             value={statusValue}
                             onChange={(e) => setStatusValue(e.target.value as TaskStatus)}
-                            className="h-7.5 w-32 text-xs"
+                            className="w-32"
                         >
                             {TASK_STATUS_OPTIONS.map((opt) => (
                                 <NativeSelectOption key={opt.value} value={opt.value}>
@@ -150,7 +156,6 @@ export function BulkActionBar({
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="h-7.5 px-2 text-xs"
                             disabled={busy}
                             onClick={() => void dispatch({ type: 'status', status: statusValue })}
                         >
@@ -161,10 +166,11 @@ export function BulkActionBar({
 
                 <div className="inline-flex items-center gap-1">
                     <NativeSelect
+                        size="sm"
                         aria-label="Bulk target project"
                         value={targetProjectId}
                         onChange={(e) => setTargetProjectId(e.target.value)}
-                        className="h-7.5 w-36 text-xs"
+                        className="w-36"
                     >
                         <NativeSelectOption value="__choose__">Move to project…</NativeSelectOption>
                         {entityKind !== 'task' && (
@@ -180,7 +186,6 @@ export function BulkActionBar({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-7.5 gap-1 px-2 text-xs"
                         disabled={
                             busy ||
                             targetProjectId === '__choose__' ||
@@ -199,7 +204,7 @@ export function BulkActionBar({
                             }
                         }}
                     >
-                        <FolderInput className="size-3" />
+                        <FolderInput className="size-3.5" />
                         Move
                     </Button>
                 </div>
@@ -207,10 +212,11 @@ export function BulkActionBar({
                 {tags.length > 0 && (
                     <div className="inline-flex items-center gap-1">
                         <NativeSelect
+                            size="sm"
                             aria-label="Bulk tag"
                             value={targetTagId}
                             onChange={(e) => setTargetTagId(e.target.value)}
-                            className="h-7.5 w-32 text-xs"
+                            className="w-32"
                         >
                             {tags.map((tag) => (
                                 <NativeSelectOption key={tag.id} value={tag.id}>
@@ -222,18 +228,16 @@ export function BulkActionBar({
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="h-7.5 gap-1 px-2 text-xs"
                             disabled={busy || !targetTagId}
                             onClick={() => void dispatch({ type: 'add_tag', tagId: targetTagId })}
                         >
-                            <Tag className="size-3" />
+                            <Tag className="size-3.5" />
                             +Tag
                         </Button>
                         <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-7.5 px-2 text-xs"
                             disabled={busy || !targetTagId}
                             onClick={() => void dispatch({ type: 'remove_tag', tagId: targetTagId })}
                         >
@@ -246,7 +250,6 @@ export function BulkActionBar({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7.5 gap-1 px-2 text-xs"
                     disabled={busy}
                     onClick={() => void dispatch({ type: 'archive', archived: !showingArchived })}
                 >
@@ -267,7 +270,7 @@ export function BulkActionBar({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7.5 gap-1 border-danger/35 px-2 text-xs text-danger hover:bg-danger/10"
+                    className="border-danger/35 text-danger hover:bg-danger/10 hover:text-danger"
                     disabled={busy}
                     onClick={() =>
                         void dispatch(
@@ -284,7 +287,7 @@ export function BulkActionBar({
                         )
                     }
                 >
-                    <Trash2 className="size-3" />
+                    <Trash2 className="size-3.5" />
                     Delete
                 </Button>
             </div>
@@ -293,7 +296,7 @@ export function BulkActionBar({
                 type="button"
                 size="icon"
                 variant="ghost"
-                className="size-7 shrink-0"
+                className="size-8 shrink-0"
                 onClick={onClear}
                 aria-label="Clear selection"
             >

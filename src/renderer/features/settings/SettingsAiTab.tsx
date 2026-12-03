@@ -205,7 +205,7 @@ export function SettingsAiTab({
                 <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-sm font-semibold">Local AI (Ollama)</h2>
-                        <Badge variant="outline" className="font-mono text-[10px]">
+                        <Badge variant="outline" className="font-mono">
                             127.0.0.1
                         </Badge>
                         {ollamaStatus && (
@@ -283,7 +283,7 @@ export function SettingsAiTab({
                                 {hasVectors ? 'Active' : 'Not built'}
                             </Badge>
                             {vectorStats?.binaryQuantized && (
-                                <Badge variant="outline" className="font-mono text-[10px]">
+                                <Badge variant="outline" className="font-mono">
                                     Int8 SQ8
                                 </Badge>
                             )}
@@ -366,7 +366,7 @@ export function SettingsAiTab({
                 <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm font-semibold">AI summary cache & retrieval pipeline</h3>
-                        <Badge variant="outline" className="font-mono text-[10px]">
+                        <Badge variant="outline" className="font-mono">
                             Convex Fusion · 8,192 ctx · 1,500 chars
                         </Badge>
                         {vectorStats && (

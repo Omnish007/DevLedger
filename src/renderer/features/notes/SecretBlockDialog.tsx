@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, KeyRound, ShieldCheck } from 'lucide-react';
 import type { Range } from '@tiptap/core';
 import type { SecretBlockKind, SecretBlockSummary, VaultStatus } from '@shared/contracts';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -200,18 +208,23 @@ export function SecretBlockDialog({
                                     {error}
                                 </p>
                             )}
-                            <div className="flex justify-end gap-2 pt-2">
-                                <Button type="button" variant="ghost" onClick={resetAndClose}>
+                            <DialogFooter className="pt-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={resetAndClose}
+                                >
                                     Cancel
                                 </Button>
                                 <Button type="button" disabled={busy} onClick={() => void handleUnlock()}>
                                     {busy ? 'Unlocking…' : 'Unlock Vault'}
                                 </Button>
-                            </div>
+                            </DialogFooter>
                         </div>
                     ) : (
-                        <div className="flex justify-end gap-2 pt-3">
-                            <Button type="button" variant="ghost" onClick={resetAndClose}>
+                        <DialogFooter className="pt-3">
+                            <Button type="button" variant="outline" onClick={resetAndClose}>
                                 Cancel
                             </Button>
                             <Button
@@ -223,7 +236,7 @@ export function SecretBlockDialog({
                             >
                                 Open Vault Settings
                             </Button>
-                        </div>
+                        </DialogFooter>
                     )
                 ) : (
                     <div className="space-y-3 py-1">
@@ -277,19 +290,20 @@ export function SecretBlockDialog({
                         </div>
 
                         {error && (
-                            <p role="alert" className="text-xs text-danger">
-                                {error}
-                            </p>
+                            <Alert variant="destructive">
+                                <AlertTriangle className="size-4" />
+                                <AlertDescription>{error}</AlertDescription>
+                            </Alert>
                         )}
 
-                        <div className="flex justify-end gap-2 pt-2">
-                            <Button type="button" variant="ghost" onClick={resetAndClose}>
+                        <DialogFooter className="pt-2">
+                            <Button type="button" variant="outline" disabled={busy} onClick={resetAndClose}>
                                 Cancel
                             </Button>
                             <Button type="button" disabled={busy} onClick={() => void handleSaveSecret()}>
                                 {busy ? 'Encrypting…' : isEdit ? 'Save changes' : 'Encrypt & insert'}
                             </Button>
-                        </div>
+                        </DialogFooter>
                     </div>
                 )}
             </DialogContent>

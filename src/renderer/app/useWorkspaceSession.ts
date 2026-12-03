@@ -53,55 +53,63 @@ export function useWorkspaceSession(captureWindow: boolean) {
     const refreshRequestRef = useRef(0);
     const dashboardSummaryPrefetched = useRef(false);
 
-    const loadViewData = useCallback(async (view: ViewId, isCurrent: () => boolean = () => true) => {
-        switch (view) {
-            case 'dashboard': {
-                const usePrefetched = dashboardSummaryPrefetched.current;
-                dashboardSummaryPrefetched.current = false;
-                const [dashboard, projectPage] = await Promise.all([
-                    usePrefetched ? Promise.resolve(null) : window.devLedger.dashboard.getSummary(),
-                    window.devLedger.projects.listPage({ limit: 6, offset: 0 }),
-                ]);
-                if (!isCurrent()) return;
-                if (dashboard) setSummary(dashboard);
-                setProjects(projectPage.items);
-                break;
+    const loadViewData = useCallback(
+        async (
+            view: ViewId,
+            isCurrent: () => boolean = () => true,
+            options?: { skipSummaryFetch?: boolean },
+        ) => {
+            switch (view) {
+                case 'dashboard': {
+                    const usePrefetched = dashboardSummaryPrefetched.current;
+                    dashboardSummaryPrefetched.current = false;
+                    const skipSummary = usePrefetched || options?.skipSummaryFetch === true;
+                    const [dashboard, projectPage] = await Promise.all([
+                        skipSummary ? Promise.resolve(null) : window.devLedger.dashboard.getSummary(),
+                        window.devLedger.projects.listPage({ limit: 6, offset: 0 }),
+                    ]);
+                    if (!isCurrent()) return;
+                    if (dashboard) setSummary(dashboard);
+                    setProjects(projectPage.items);
+                    break;
+                }
+                case 'tasks': {
+                    if (!isCurrent()) return;
+                    setProjects([]);
+                    const timer = await window.devLedger.tasks.getActiveTimer();
+                    if (!isCurrent()) return;
+                    setActiveTimer(timer);
+                    break;
+                }
+                case 'documents': {
+                    if (!isCurrent()) return;
+                    setProjects([]);
+                    const vault = await window.devLedger.vault.status();
+                    if (!isCurrent()) return;
+                    setVaultStatus(vault);
+                    break;
+                }
+                case 'settings': {
+                    const [meta, settingRows, vault] = await Promise.all([
+                        window.devLedger.app.getMetadata(),
+                        window.devLedger.settings.getAll(),
+                        window.devLedger.vault.status(),
+                    ]);
+                    if (!isCurrent()) return;
+                    setMetadata(meta);
+                    setSettings(settingRows);
+                    setVaultStatus(vault);
+                    break;
+                }
+                default:
+                    if (!isCurrent()) return;
+                    setProjects([]);
+                    setNotes([]);
+                    break;
             }
-            case 'tasks': {
-                if (!isCurrent()) return;
-                setProjects([]);
-                const timer = await window.devLedger.tasks.getActiveTimer();
-                if (!isCurrent()) return;
-                setActiveTimer(timer);
-                break;
-            }
-            case 'documents': {
-                if (!isCurrent()) return;
-                setProjects([]);
-                const vault = await window.devLedger.vault.status();
-                if (!isCurrent()) return;
-                setVaultStatus(vault);
-                break;
-            }
-            case 'settings': {
-                const [meta, settingRows, vault] = await Promise.all([
-                    window.devLedger.app.getMetadata(),
-                    window.devLedger.settings.getAll(),
-                    window.devLedger.vault.status(),
-                ]);
-                if (!isCurrent()) return;
-                setMetadata(meta);
-                setSettings(settingRows);
-                setVaultStatus(vault);
-                break;
-            }
-            default:
-                if (!isCurrent()) return;
-                setProjects([]);
-                setNotes([]);
-                break;
-        }
-    }, []);
+        },
+        [],
+    );
 
     const refreshAll = useCallback(async () => {
         const viewRequestId = viewRequestRef.current;
@@ -120,6 +128,7 @@ export function useWorkspaceSession(captureWindow: boolean) {
             await loadViewData(
                 activeView,
                 () => viewRequestRef.current === viewRequestId && refreshRequestRef.current === refreshId,
+                { skipSummaryFetch: true },
             );
         }
     }, [activeView, loadViewData]);
@@ -174,8 +183,17 @@ export function useWorkspaceSession(captureWindow: boolean) {
 
     useEffect(() => {
         if (loading || captureWindow) return;
+        const hasAsyncViewWork =
+            activeView === 'dashboard' ||
+            activeView === 'tasks' ||
+            activeView === 'documents' ||
+            activeView === 'settings';
         const requestId = ++viewRequestRef.current;
-        setViewLoading(true);
+        if (hasAsyncViewWork) {
+            setViewLoading(true);
+        } else {
+            setViewLoading(false);
+        }
         void loadViewData(activeView, () => viewRequestRef.current === requestId)
             .catch((error: unknown) => {
                 if (requestId === viewRequestRef.current)

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, FileCode2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, FileCode2, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { NoteTemplateRecord } from '@shared/contracts';
 import { useConfirm } from '@/components/shared/confirm-context';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { friendlyError } from '@/lib/utils';
 
@@ -123,20 +126,16 @@ export function SettingsTemplatesTab() {
     return (
         <div className="space-y-5 text-xs">
             {error && (
-                <p
-                    role="alert"
-                    className="rounded-xl border border-danger/20 bg-danger-subtle px-4 py-3 text-danger-foreground"
-                >
-                    {error}
-                </p>
+                <Alert variant="destructive">
+                    <AlertTriangle className="size-4" />
+                    <AlertDescription>{error}</AlertDescription>
+                </Alert>
             )}
             {notice && (
-                <p
-                    role="status"
-                    className="rounded-xl border border-border bg-surface-subtle px-4 py-3 text-foreground"
-                >
-                    {notice}
-                </p>
+                <Alert variant="success" role="status">
+                    <CheckCircle2 className="size-4" />
+                    <AlertDescription>{notice}</AlertDescription>
+                </Alert>
             )}
 
             <section className="workspace-surface space-y-4 p-6">
@@ -155,7 +154,11 @@ export function SettingsTemplatesTab() {
                 </div>
 
                 {loading ? (
-                    <p className="py-6 text-center text-muted-foreground">Loading templates…</p>
+                    <div role="status" aria-label="Loading templates" className="space-y-2.5">
+                        {Array.from({ length: 3 }).map((_, index) => (
+                            <Skeleton key={index} className="h-14 w-full rounded-xl" />
+                        ))}
+                    </div>
                 ) : custom.length ? (
                     <div className="divide-y divide-border/75 rounded-xl border border-border/80 bg-card">
                         {custom.map((item) => (
@@ -197,13 +200,17 @@ export function SettingsTemplatesTab() {
                         ))}
                     </div>
                 ) : (
-                    <div className="rounded-xl border border-dashed border-border/80 bg-surface-subtle/20 py-8 text-center">
-                        <FileCode2 className="mx-auto mb-2 size-5 text-muted-foreground" />
-                        <p className="font-medium text-foreground">No custom templates yet</p>
-                        <p className="mt-1 text-muted-foreground">
-                            Create one from scratch or duplicate a built-in engineering template below.
-                        </p>
-                    </div>
+                    <Empty className="py-8">
+                        <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                                <FileCode2 className="size-5" />
+                            </EmptyMedia>
+                            <EmptyTitle className="text-sm">No custom templates yet</EmptyTitle>
+                            <EmptyDescription>
+                                Create one from scratch or duplicate a built-in engineering template below.
+                            </EmptyDescription>
+                        </EmptyHeader>
+                    </Empty>
                 )}
             </section>
 

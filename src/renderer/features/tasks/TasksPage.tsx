@@ -21,6 +21,15 @@ import { useConfirm } from '@/components/shared/confirm-context';
 import { VirtualList } from '@/components/shared/VirtualList';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import {
+    Empty,
+    EmptyContent,
+    EmptyDescription,
+    EmptyHeader,
+    EmptyMedia,
+    EmptyTitle,
+} from '@/components/ui/empty';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useMultiSelect } from '@/hooks/useMultiSelect';
 import { friendlyError } from '@/lib/utils';
 import { TaskActiveTimerBanner } from './TaskActiveTimerBanner';
@@ -545,7 +554,21 @@ export function TasksPage({
                     <span className="text-right">Actions</span>
                 </div>
                 {pageLoading ? (
-                    <p className="py-12 text-center text-xs text-muted-foreground">Loading tasks…</p>
+                    <div role="status" aria-label="Loading tasks" className="divide-y divide-border/60">
+                        {Array.from({ length: 6 }).map((_, index) => (
+                            <div key={index} className="flex items-center justify-between gap-4 px-4 py-3.5">
+                                <div className="flex flex-1 items-center gap-3">
+                                    <Skeleton className="size-4 rounded" />
+                                    <Skeleton className="size-5 rounded-full" />
+                                    <div className="flex-1 space-y-1.5">
+                                        <Skeleton className="h-4 w-2/5" />
+                                        <Skeleton className="h-3 w-1/4" />
+                                    </div>
+                                </div>
+                                <Skeleton className="hidden h-7 w-28 sm:block" />
+                            </div>
+                        ))}
+                    </div>
                 ) : (
                     <VirtualList
                         items={orderedVisible}
@@ -554,22 +577,45 @@ export function TasksPage({
                         label="Workspace tasks"
                         className="max-h-[min(70vh,740px)]"
                         empty={
-                            <div className="py-14 text-center">
-                                <ListTodo className="mx-auto mb-2.5 size-5 text-muted-foreground" />
-                                <p className="text-sm font-medium">
-                                    {query || projectId !== 'all' || viewTab !== 'active'
-                                        ? 'No tasks match this view'
-                                        : 'No tasks yet'}
-                                </p>
-                                <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
-                                    Break down deliverables into tracked tasks with optional due times and
-                                    blockers.
-                                </p>
-                                <Button size="sm" className="mt-4" onClick={openCreateModal}>
-                                    <Plus className="size-3.5" />
-                                    Create first task
-                                </Button>
-                            </div>
+                            <Empty className="border-none py-14">
+                                <EmptyHeader>
+                                    <EmptyMedia variant="icon">
+                                        <ListTodo className="size-5" />
+                                    </EmptyMedia>
+                                    <EmptyTitle>
+                                        {query || projectId !== 'all' || viewTab !== 'active'
+                                            ? 'No tasks match this view'
+                                            : 'No tasks yet'}
+                                    </EmptyTitle>
+                                    <EmptyDescription>
+                                        {query || projectId !== 'all' || viewTab !== 'active'
+                                            ? 'Adjust your filters or search query, or create a new task.'
+                                            : 'Break down deliverables into tracked tasks with optional due times and blockers.'}
+                                    </EmptyDescription>
+                                </EmptyHeader>
+                                <EmptyContent>
+                                    <div className="flex flex-wrap items-center justify-center gap-2">
+                                        {(query || projectId !== 'all' || viewTab !== 'active') && (
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() => {
+                                                    setQuery('');
+                                                    setProjectId('all');
+                                                    setViewTab('active');
+                                                    setPageOffset(0);
+                                                }}
+                                            >
+                                                Clear filters
+                                            </Button>
+                                        )}
+                                        <Button size="sm" onClick={openCreateModal}>
+                                            <Plus className="size-3.5" />
+                                            Create first task
+                                        </Button>
+                                    </div>
+                                </EmptyContent>
+                            </Empty>
                         }
                         renderItem={({ task, depth, hasChildren, contextOnly }) => (
                             <TaskRow

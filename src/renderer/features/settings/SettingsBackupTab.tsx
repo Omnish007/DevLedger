@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Clipboard, Download, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clipboard, Download, Upload } from 'lucide-react';
 import type { BackupCreationResult } from '@shared/contracts';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,20 +85,16 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
     return (
         <div className="space-y-5 text-xs">
             {error && (
-                <p
-                    role="alert"
-                    className="rounded-xl border border-danger/20 bg-danger-subtle px-4 py-3 text-xs text-danger-foreground"
-                >
-                    {error}
-                </p>
+                <Alert variant="destructive">
+                    <AlertTriangle className="size-4" />
+                    <AlertDescription>{error}</AlertDescription>
+                </Alert>
             )}
             {message && (
-                <p
-                    role="status"
-                    className="break-all rounded-xl border border-border bg-surface-subtle px-4 py-3 text-xs text-foreground"
-                >
-                    {message}
-                </p>
+                <Alert variant="success" role="status">
+                    <CheckCircle2 className="size-4" />
+                    <AlertDescription className="break-all">{message}</AlertDescription>
+                </Alert>
             )}
 
             <section className="workspace-surface space-y-4 p-6">

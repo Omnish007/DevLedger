@@ -105,7 +105,7 @@ export function CodeBlockNodeView({ node, selected, updateAttributes }: ReactNod
                                 onClick={() => setMermaidMode('preview')}
                                 aria-pressed={mermaidMode === 'preview'}
                                 className={cn(
-                                    'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                                    'inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                     mermaidMode === 'preview'
                                         ? 'bg-primary text-primary-foreground'
                                         : 'text-muted-foreground hover:text-foreground',
@@ -119,7 +119,7 @@ export function CodeBlockNodeView({ node, selected, updateAttributes }: ReactNod
                                 onClick={() => setMermaidMode('split')}
                                 aria-pressed={mermaidMode === 'split'}
                                 className={cn(
-                                    'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                                    'inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                     mermaidMode === 'split'
                                         ? 'bg-primary text-primary-foreground'
                                         : 'text-muted-foreground hover:text-foreground',
@@ -133,7 +133,7 @@ export function CodeBlockNodeView({ node, selected, updateAttributes }: ReactNod
                                 onClick={() => setMermaidMode('source')}
                                 aria-pressed={mermaidMode === 'source'}
                                 className={cn(
-                                    'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                                    'inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                     mermaidMode === 'source'
                                         ? 'bg-primary text-primary-foreground'
                                         : 'text-muted-foreground hover:text-foreground',
@@ -154,7 +154,7 @@ export function CodeBlockNodeView({ node, selected, updateAttributes }: ReactNod
                     >
                         {copied ? (
                             <>
-                                <Check className="size-3 text-emerald-500" />
+                                <Check className="size-3 text-success" />
                                 <span>Copied</span>
                             </>
                         ) : (

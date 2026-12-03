@@ -1,9 +1,18 @@
 import type { UseFormReturn } from 'react-hook-form';
-import { ArrowUpRight } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight } from 'lucide-react';
 import type { ProjectInput } from '@shared/contracts';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import type { ProjectFormValues } from './project-form-schema';
@@ -37,9 +46,12 @@ export function ProjectFormDialog({
                     </DialogDescription>
                 </DialogHeader>
                 <form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)}>
-                    <label className="block space-y-1.5 text-xs font-medium">
-                        <span>Project name</span>
+                    <div className="space-y-1.5">
+                        <Label htmlFor="project-form-name" className="text-xs font-medium">
+                            Project name
+                        </Label>
                         <Input
+                            id="project-form-name"
                             autoFocus
                             {...form.register('name')}
                             placeholder="e.g. Retail POS"
@@ -47,17 +59,22 @@ export function ProjectFormDialog({
                             aria-invalid={Boolean(form.formState.errors.name)}
                         />
                         {form.formState.errors.name && (
-                            <p role="alert" className="text-xs text-destructive">
+                            <p role="alert" className="text-xs text-danger">
                                 {form.formState.errors.name.message}
                             </p>
                         )}
-                    </label>
-                    <label className="block space-y-1.5 text-xs font-medium">
-                        <span>
+                    </div>
+                    <div className="space-y-1.5">
+                        <Label htmlFor="project-form-description" className="text-xs font-medium">
                             Description <span className="font-normal text-muted-foreground">(optional)</span>
-                        </span>
-                        <Textarea {...form.register('description')} rows={3} maxLength={10000} />
-                    </label>
+                        </Label>
+                        <Textarea
+                            id="project-form-description"
+                            {...form.register('description')}
+                            rows={3}
+                            maxLength={10000}
+                        />
+                    </div>
                     {!editing && (
                         <fieldset className="space-y-2">
                             <legend className="text-xs font-medium">Project type</legend>
@@ -105,19 +122,25 @@ export function ProjectFormDialog({
                         </fieldset>
                     )}
                     {form.formState.errors.root?.message && (
-                        <p role="alert" className="text-xs text-destructive">
-                            {form.formState.errors.root.message}
-                        </p>
+                        <Alert variant="destructive">
+                            <AlertTriangle className="size-4" />
+                            <AlertDescription>{form.formState.errors.root.message}</AlertDescription>
+                        </Alert>
                     )}
-                    <div className="flex justify-end gap-2">
-                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => onOpenChange(false)}
+                        >
                             Cancel
                         </Button>
                         <Button type="submit" disabled={saving}>
                             {saving ? 'Saving…' : editing ? 'Save changes' : 'Create project'}{' '}
                             <ArrowUpRight className="size-3.5" />
                         </Button>
-                    </div>
+                    </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>

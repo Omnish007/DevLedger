@@ -78,14 +78,21 @@ export class WorkspaceDashboardService extends WorkspaceTasksService {
         const activeProjects = this.scalar(
             "SELECT count(*) FROM projects WHERE status = 'active' AND deleted_at IS NULL",
         );
-        const openTasks = this.scalar(
-            "SELECT count(*) FROM tasks WHERE status NOT IN ('completed', 'cancelled') AND deleted_at IS NULL",
-        );
-        const overdueTasks = this.scalar(
-            `SELECT count(*) FROM tasks WHERE status NOT IN ('completed', 'cancelled') AND deleted_at IS NULL
-      AND ((due_date IS NOT NULL AND due_date < date('now', 'localtime')) OR (due_date IS NULL AND due_at IS NOT NULL AND due_at < ?))`,
-            [now],
-        );
+        const taskCounts = this.db
+            .prepare(
+                `SELECT
+                    COUNT(*) AS open_tasks,
+                    COALESCE(SUM(CASE
+                        WHEN (due_date IS NOT NULL AND due_date < date('now', 'localtime'))
+                          OR (due_date IS NULL AND due_at IS NOT NULL AND due_at < ?)
+                        THEN 1 ELSE 0
+                    END), 0) AS overdue_tasks
+                 FROM tasks
+                 WHERE status NOT IN ('completed', 'cancelled') AND deleted_at IS NULL`,
+            )
+            .get(now) as { open_tasks: number; overdue_tasks: number };
+        const openTasks = Number(taskCounts?.open_tasks ?? 0);
+        const overdueTasks = Number(taskCounts?.overdue_tasks ?? 0);
         const blockedTasks = this.scalar(
             `SELECT count(DISTINCT t.id) FROM tasks t
              LEFT JOIN task_blockers tb ON tb.task_id = t.id AND tb.resolved_at IS NULL
@@ -95,12 +102,18 @@ export class WorkspaceDashboardService extends WorkspaceTasksService {
         const activeTimers = this.scalar(
             'SELECT count(*) FROM time_entries te JOIN tasks t ON t.id = te.task_id WHERE te.is_active = 1 AND t.deleted_at IS NULL',
         );
-        const pendingDocuments = this.scalar(
-            "SELECT count(*) FROM documents WHERE status IN ('queued', 'extracting', 'needs_attention') AND deleted_at IS NULL",
-        );
-        const attentionDocumentCount = this.scalar(
-            "SELECT count(*) FROM documents WHERE status IN ('queued', 'extracting', 'ocr_required', 'failed', 'needs_attention') AND deleted_at IS NULL",
-        );
+        const docCounts = this.db
+            .prepare(
+                `SELECT
+                    COALESCE(SUM(CASE WHEN status IN ('queued', 'extracting', 'needs_attention') THEN 1 ELSE 0 END), 0) AS pending_docs,
+                    COUNT(*) AS attention_docs
+                 FROM documents
+                 WHERE status IN ('queued', 'extracting', 'ocr_required', 'failed', 'needs_attention')
+                   AND deleted_at IS NULL`,
+            )
+            .get() as { pending_docs: number; attention_docs: number };
+        const pendingDocuments = Number(docCounts?.pending_docs ?? 0);
+        const attentionDocumentCount = Number(docCounts?.attention_docs ?? 0);
 
         const recentNotes = (
             this.db

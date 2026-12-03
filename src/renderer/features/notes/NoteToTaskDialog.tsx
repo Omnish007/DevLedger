@@ -2,8 +2,16 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, ArrowUpRight, ListPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ProjectRecord, TaskFromNoteResult, TaskPriority } from '@shared/contracts';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -128,43 +136,44 @@ export function NoteToTaskDialog({ draft, onClose, onOpenTask }: NoteToTaskDialo
                 </DialogHeader>
 
                 {duplicateId && (
-                    <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-                        <div className="flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
-                            <AlertTriangle className="size-3.5 shrink-0" />
-                            <span>This checklist item is already linked to a task.</span>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-7 gap-1 text-xs"
-                                onClick={() => {
-                                    onClose();
-                                    onOpenTask(duplicateId, projectId);
-                                }}
-                            >
-                                Open existing task
-                                <ArrowUpRight className="size-3" />
-                            </Button>
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="h-7 text-xs"
-                                disabled={saving}
-                                onClick={() => void submit(true)}
-                            >
-                                Create another copy anyway
-                            </Button>
-                        </div>
-                    </div>
+                    <Alert variant="warning">
+                        <AlertTriangle className="size-4" />
+                        <AlertDescription className="space-y-2 text-xs">
+                            <p className="font-medium">This checklist item is already linked to a task.</p>
+                            <div className="flex flex-wrap gap-2">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 gap-1 text-xs"
+                                    onClick={() => {
+                                        onClose();
+                                        onOpenTask(duplicateId, projectId);
+                                    }}
+                                >
+                                    Open existing task
+                                    <ArrowUpRight className="size-3" />
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 text-xs"
+                                    disabled={saving}
+                                    onClick={() => void submit(true)}
+                                >
+                                    Create another copy anyway
+                                </Button>
+                            </div>
+                        </AlertDescription>
+                    </Alert>
                 )}
 
                 {error && (
-                    <p role="alert" className="text-xs text-danger">
-                        {error}
-                    </p>
+                    <Alert variant="destructive">
+                        <AlertTriangle className="size-4" />
+                        <AlertDescription>{error}</AlertDescription>
+                    </Alert>
                 )}
 
                 <form
@@ -243,14 +252,14 @@ export function NoteToTaskDialog({ draft, onClose, onOpenTask }: NoteToTaskDialo
                         />
                     </div>
 
-                    <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+                    <DialogFooter className="pt-1">
                         <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
                             Cancel
                         </Button>
                         <Button type="submit" disabled={saving}>
                             {saving ? 'Creating…' : 'Create linked task'}
                         </Button>
-                    </div>
+                    </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>

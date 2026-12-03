@@ -117,6 +117,17 @@ export function AppShell({
         if (viewportMode !== 'desktop') setCompactSidebarOpen(false);
     }, [viewportMode]);
 
+    useEffect(() => {
+        if (!compactSidebarOpen) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setCompactSidebarOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [compactSidebarOpen]);
+
     const isCompactViewport = viewportMode !== 'desktop';
     const handleSelectView = (view: ViewId) => {
         if (isCompactViewport) setCompactSidebarOpen(false);

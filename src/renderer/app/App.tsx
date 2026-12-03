@@ -1,13 +1,16 @@
-import { Suspense, useCallback } from 'react';
+import { Suspense, lazy, useCallback } from 'react';
 import { toast } from 'sonner';
 import { AppShell } from '@/components/shared/AppShell';
 import { Sonner } from '@/components/ui/sonner';
-import { QuickCapturePage } from '@/features/capture/QuickCapturePage';
 import { friendlyError } from '@/lib/utils';
 import { FatalStartupError, RouteFallback } from './RouteFallback';
 import { useAppNotifications } from './useAppNotifications';
 import { useWorkspaceSession } from './useWorkspaceSession';
 import { WorkspaceRoutes } from './WorkspaceRoutes';
+
+const QuickCapturePage = lazy(() =>
+    import('@/features/capture/QuickCapturePage').then((m) => ({ default: m.QuickCapturePage })),
+);
 
 export function App() {
     const captureWindow = new URLSearchParams(window.location.search).get('capture') === '1';

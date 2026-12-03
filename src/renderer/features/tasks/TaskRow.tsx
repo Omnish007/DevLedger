@@ -123,7 +123,7 @@ export function TaskRow({
                 )}
                 <button
                     type="button"
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                    className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={isCompleted ? 'Reopen task' : 'Complete task'}
                     onClick={() => onStatusChange(task.id, isCompleted ? 'not_started' : 'completed')}
                 >
@@ -146,14 +146,14 @@ export function TaskRow({
                         <button
                             type="button"
                             onClick={() => onInspect(task.id)}
-                            className={`inline-flex min-h-6 max-w-full items-center truncate text-left text-sm font-medium transition-colors hover:text-primary ${isCompleted ? 'text-muted-foreground line-through' : ''}`}
+                            className={`inline-flex min-h-6 max-w-full cursor-pointer items-center truncate rounded-sm text-left text-sm font-medium transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isCompleted ? 'text-muted-foreground line-through' : ''}`}
                         >
                             {task.title}
                         </button>
                         {hasChildren && (
                             <button
                                 type="button"
-                                className="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${task.title}`}
                                 title={collapsed ? 'Show subtasks' : 'Hide subtasks'}
                                 onClick={() => onToggleCollapse(task.id)}
@@ -220,7 +220,7 @@ export function TaskRow({
                 <button
                     type="button"
                     onClick={() => onNavigateTarget({ view: 'projects', recordId: task.projectId })}
-                    className="inline-flex min-h-6 max-w-full items-center rounded-md bg-surface-subtle/90 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="inline-flex min-h-6 max-w-full cursor-pointer items-center rounded-md bg-surface-subtle/90 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                     <span className="truncate">{projectName}</span>
                 </button>
@@ -281,7 +281,7 @@ export function TaskRow({
                 <Button
                     size="icon"
                     variant="ghost"
-                    className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-foreground group-hover:opacity-100"
+                    className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                     aria-label={`Edit ${task.title}`}
                     onClick={() => onEdit(task)}
                 >
@@ -303,7 +303,7 @@ export function TaskRow({
                     <Button
                         size="icon"
                         variant="ghost"
-                        className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-foreground group-hover:opacity-100"
+                        className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                         aria-label={`Start timer for ${task.title}`}
                         title="Start timer"
                         disabled={
@@ -317,7 +317,7 @@ export function TaskRow({
                 <Button
                     size="icon"
                     variant="ghost"
-                    className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-danger group-hover:opacity-100"
+                    className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
                     aria-label={`Move ${task.title} to trash`}
                     disabled={busy}
                     onClick={() => onDelete(task)}

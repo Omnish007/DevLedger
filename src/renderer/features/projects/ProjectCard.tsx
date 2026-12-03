@@ -116,7 +116,7 @@ export function ProjectCard({
                             event.stopPropagation();
                             onInspect(project);
                         }}
-                        className="block w-full truncate rounded-sm text-left transition-colors group-hover:text-primary hover:text-primary"
+                        className="block w-full cursor-pointer truncate rounded-sm text-left transition-colors group-hover:text-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         {project.name}
                     </button>
@@ -137,7 +137,14 @@ export function ProjectCard({
                             </span>
                             <span>{pct}%</span>
                         </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-surface-subtle">
+                        <div
+                            role="progressbar"
+                            aria-label="Project completion"
+                            aria-valuenow={pct}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            className="h-1.5 overflow-hidden rounded-full bg-surface-subtle"
+                        >
                             <div
                                 className="h-full rounded-full bg-primary/85 transition-all"
                                 style={{ width: `${pct}%` }}
@@ -153,7 +160,7 @@ export function ProjectCard({
                     </span>
                     <span className="inline-flex items-center gap-1">
                         Updated {formatRelative(project.updatedAt)}
-                        <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-80" />
+                        <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-80 group-focus-within:opacity-80" />
                     </span>
                 </div>
             </div>

@@ -20,6 +20,7 @@ import {
 } from './record-search';
 
 type RemoteRecordPickerProps = {
+    id?: string;
     entityType: EntityType;
     value: string;
     onValueChange: (value: string) => void;
@@ -37,6 +38,7 @@ type RemoteRecordPickerProps = {
 
 /** Search-backed entity selector with widened floating menu and clean option hierarchy. */
 export function RemoteRecordPicker({
+    id,
     entityType,
     value,
     onValueChange,
@@ -141,6 +143,7 @@ export function RemoteRecordPicker({
         >
             <PopoverTrigger asChild>
                 <Button
+                    id={id}
                     type="button"
                     variant="outline"
                     role="combobox"

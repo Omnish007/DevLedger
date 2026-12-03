@@ -60,7 +60,7 @@ function SheetContent({
                 {showCloseButton && (
                     <SheetPrimitive.Close
                         aria-label="Close"
-                        className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
+                        className="absolute right-3 top-3 inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card disabled:pointer-events-none"
                     >
                         <X className="size-4" />
                         <span className="sr-only">Close</span>
@@ -72,7 +72,11 @@ function SheetContent({
 }
 function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
     return (
-        <div data-slot="sheet-header" className={cn('flex flex-col gap-2 text-left', className)} {...props} />
+        <div
+            data-slot="sheet-header"
+            className={cn('flex flex-col gap-2 pr-8 text-left', className)}
+            {...props}
+        />
     );
 }
 function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {

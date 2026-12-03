@@ -1,10 +1,12 @@
-import { Archive, BookOpen, FolderKanban, Plus, Search, X } from 'lucide-react';
+import { Archive, BookOpen, FolderKanban, Plus, X } from 'lucide-react';
 import type { BulkActionResult, NoteRecord } from '@shared/contracts';
 import { BulkActionBar } from '@/components/shared/BulkActionBar';
 import { PageControls } from '@/components/shared/PageControls';
+import { SearchFilterInput } from '@/components/shared/SearchFilterInput';
 import { VirtualList } from '@/components/shared/VirtualList';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Skeleton } from '@/components/ui/skeleton';
 import { NoteListCard } from './NoteListCard';
 
 const noteItemKey = (note: NoteRecord): string => note.id;
@@ -79,6 +81,7 @@ export function NotesSidebar({
                             size="icon"
                             variant={showArchived ? 'secondary' : 'ghost'}
                             className="size-8 shrink-0 rounded-lg"
+                            aria-pressed={showArchived}
                             onClick={onToggleArchived}
                             aria-label={showArchived ? 'Hide archived notes' : 'Show archived notes'}
                             title={showArchived ? 'Showing archived notes' : 'Show archived notes'}
@@ -99,26 +102,13 @@ export function NotesSidebar({
                 </div>
             </div>
             <div className="space-y-2 border-b border-border/50 px-3.5 py-2.5">
-                <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                        aria-label="Filter notes by title or contents"
-                        value={filter}
-                        onChange={(e) => onFilterChange(e.target.value)}
-                        placeholder="Filter notes…"
-                        className="h-8.5 rounded-lg pl-8.5 pr-8 text-xs"
-                    />
-                    {filter && (
-                        <button
-                            type="button"
-                            aria-label="Clear note filter"
-                            className="absolute right-1.5 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                            onClick={() => onFilterChange('')}
-                        >
-                            <X className="size-3.5" aria-hidden="true" />
-                        </button>
-                    )}
-                </div>
+                <SearchFilterInput
+                    aria-label="Filter notes by title or contents"
+                    clearLabel="Clear note filter"
+                    value={filter}
+                    onValueChange={onFilterChange}
+                    placeholder="Filter notes…"
+                />
                 {filterProjectId && (
                     <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/[0.06] px-2.5 py-1 text-xs">
                         <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
@@ -154,7 +144,22 @@ export function NotesSidebar({
                 </div>
             )}
             {loading ? (
-                <p className="py-8 text-center text-xs text-muted-foreground">Loading notes…</p>
+                <div
+                    role="status"
+                    aria-label="Loading notes"
+                    className="min-h-0 flex-1 space-y-2.5 px-3 py-3"
+                >
+                    {Array.from({ length: 5 }).map((_, index) => (
+                        <div
+                            key={index}
+                            className="space-y-2 rounded-xl border border-border/70 bg-card/70 p-3.5"
+                        >
+                            <Skeleton className="h-4 w-2/3" />
+                            <Skeleton className="h-3.5 w-full" />
+                            <Skeleton className="h-3.5 w-1/3" />
+                        </div>
+                    ))}
+                </div>
             ) : (
                 <VirtualList
                     items={notes}
@@ -163,10 +168,14 @@ export function NotesSidebar({
                     label="Workspace notes"
                     className="min-h-0 flex-1 px-3 py-2.5"
                     empty={
-                        <div className="px-3 py-10 text-center text-xs text-muted-foreground">
-                            <BookOpen className="mx-auto mb-2 size-4 opacity-70" />
-                            <p>No matching notes</p>
-                        </div>
+                        <Empty className="border-none px-3 py-10">
+                            <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                    <BookOpen className="size-4" />
+                                </EmptyMedia>
+                                <EmptyTitle className="text-sm">No matching notes</EmptyTitle>
+                            </EmptyHeader>
+                        </Empty>
                     }
                     renderItem={(note) => (
                         <NoteListCard

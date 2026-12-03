@@ -139,7 +139,7 @@ export function SecretBlockView({ node, selected, deleteNode }: ReactNodeViewPro
             contentEditable={false}
             className={cn(
                 'my-3 rounded-xl border bg-muted/35 p-3.5 transition-shadow select-none',
-                unlocked ? 'border-amber-500/35' : 'border-border/80',
+                unlocked ? 'border-warning/35' : 'border-border/80',
                 selected && 'ring-2 ring-ring/60',
             )}
         >
@@ -149,7 +149,7 @@ export function SecretBlockView({ node, selected, deleteNode }: ReactNodeViewPro
                         className={cn(
                             'flex size-7 shrink-0 items-center justify-center rounded-lg border',
                             unlocked
-                                ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                                ? 'border-warning/30 bg-warning-subtle text-warning-foreground'
                                 : 'border-border/70 bg-background text-muted-foreground',
                         )}
                     >
@@ -222,7 +222,7 @@ export function SecretBlockView({ node, selected, deleteNode }: ReactNodeViewPro
                             >
                                 {copied ? (
                                     <>
-                                        <Check className="mr-1 size-3 text-emerald-500" />
+                                        <Check className="mr-1 size-3 text-success" />
                                         Copied
                                     </>
                                 ) : (

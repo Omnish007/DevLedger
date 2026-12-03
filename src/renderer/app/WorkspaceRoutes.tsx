@@ -91,7 +91,11 @@ export function WorkspaceRoutes({
     return (
         <Suspense fallback={<RouteFallback />}>
             {viewLoading && (
-                <div className="pointer-events-none fixed bottom-4 right-5 z-20 rounded border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none fixed right-5 top-14 z-20 rounded-md border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm"
+                >
                     Refreshing…
                 </div>
             )}

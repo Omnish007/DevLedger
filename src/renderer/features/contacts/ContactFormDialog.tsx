@@ -1,8 +1,18 @@
+import { useId } from 'react';
 import { useFieldArray, type UseFormReturn } from 'react-hook-form';
-import { Plus, X } from 'lucide-react';
+import { AlertTriangle, Plus, X } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
@@ -37,6 +47,7 @@ export function ContactFormDialog({
     onOpenChange,
     onSubmit,
 }: ContactFormDialogProps) {
+    const projectFieldId = useId();
     const {
         fields: attributeFields,
         append: appendAttribute,
@@ -98,16 +109,19 @@ export function ContactFormDialog({
                                 </p>
                             )}
                         </label>
-                        <label className="block space-y-1">
-                            Project
+                        <div className="space-y-1">
+                            <Label htmlFor={projectFieldId} className="text-xs font-medium">
+                                Project
+                            </Label>
                             <RemoteRecordPicker
+                                id={projectFieldId}
                                 entityType="project"
                                 value={projectId}
                                 onValueChange={(v) => form.setValue('projectId', v, { shouldDirty: true })}
                                 placeholder="No project"
                                 selectedLabel={projectNames[projectId]}
                             />
-                        </label>
+                        </div>
                     </div>
                     <label className="block space-y-1">
                         Company
@@ -197,18 +211,24 @@ export function ContactFormDialog({
                         })}
                     </section>
                     {form.formState.errors.root?.message && (
-                        <p role="alert" className="text-destructive">
-                            {form.formState.errors.root.message}
-                        </p>
+                        <Alert variant="destructive">
+                            <AlertTriangle className="size-4" />
+                            <AlertDescription>{form.formState.errors.root.message}</AlertDescription>
+                        </Alert>
                     )}
-                    <div className="flex justify-end gap-2">
-                        <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onOpenChange(false)}
+                        >
                             Cancel
                         </Button>
                         <Button type="submit" disabled={busy}>
                             {busy ? 'Saving…' : 'Save'}
                         </Button>
-                    </div>
+                    </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>

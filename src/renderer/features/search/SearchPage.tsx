@@ -4,6 +4,7 @@ import type { AiSummary, EntityType, OllamaStatus, SearchResult } from '@shared/
 import { stripHtmlToPlainText } from '@domain/html-text';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useProjectNames } from '@/hooks/useProjectNames';
@@ -323,68 +324,63 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
                 )}
 
                 {error && (
-                    <p
-                        role="alert"
-                        className="rounded-lg border border-danger/20 bg-danger-subtle px-3 py-2 text-xs text-danger-foreground"
-                    >
-                        {error}
-                    </p>
+                    <Alert variant="destructive">
+                        <AlertCircle className="size-4" />
+                        <AlertDescription>{error}</AlertDescription>
+                    </Alert>
                 )}
                 {semanticError && (
-                    <div
-                        role="alert"
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/20 bg-warning-subtle px-3 py-2 text-xs text-warning-foreground"
-                    >
-                        <span>{semanticError}</span>
-                        {semanticError.toLowerCase().includes('index') && (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-xs"
-                                disabled={semanticBusy}
-                                onClick={() => {
-                                    const requestId = ++semanticRequestSequence.current;
-                                    setSemanticBusy(true);
-                                    setSemanticError('');
-                                    void window.devLedger.ai
-                                        .indexSemanticKnowledge()
-                                        .then(() => {
-                                            if (requestId !== semanticRequestSequence.current)
-                                                return undefined;
-                                            return query.trim()
-                                                ? rerankSemantically(query.trim(), projectId)
-                                                : undefined;
-                                        })
-                                        .catch((caught) => {
-                                            if (requestId === semanticRequestSequence.current) {
-                                                setSemanticError(
-                                                    friendlyError(
-                                                        caught,
-                                                        'Could not build local semantic index.',
-                                                    ),
-                                                );
-                                            }
-                                        })
-                                        .finally(() => {
-                                            if (requestId === semanticRequestSequence.current)
-                                                setSemanticBusy(false);
-                                        });
-                                }}
-                            >
-                                Build index now
-                            </Button>
-                        )}
-                    </div>
+                    <Alert variant="warning">
+                        <AlertCircle className="size-4" />
+                        <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span>{semanticError}</span>
+                            {semanticError.toLowerCase().includes('index') && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs"
+                                    disabled={semanticBusy}
+                                    onClick={() => {
+                                        const requestId = ++semanticRequestSequence.current;
+                                        setSemanticBusy(true);
+                                        setSemanticError('');
+                                        void window.devLedger.ai
+                                            .indexSemanticKnowledge()
+                                            .then(() => {
+                                                if (requestId !== semanticRequestSequence.current)
+                                                    return undefined;
+                                                return query.trim()
+                                                    ? rerankSemantically(query.trim(), projectId)
+                                                    : undefined;
+                                            })
+                                            .catch((caught) => {
+                                                if (requestId === semanticRequestSequence.current) {
+                                                    setSemanticError(
+                                                        friendlyError(
+                                                            caught,
+                                                            'Could not build local semantic index.',
+                                                        ),
+                                                    );
+                                                }
+                                            })
+                                            .finally(() => {
+                                                if (requestId === semanticRequestSequence.current)
+                                                    setSemanticBusy(false);
+                                            });
+                                    }}
+                                >
+                                    Build index now
+                                </Button>
+                            )}
+                        </AlertDescription>
+                    </Alert>
                 )}
                 {aiError && (
-                    <div
-                        role="alert"
-                        className="flex items-start gap-2 rounded-xl border border-warning/20 bg-warning-subtle p-3 text-xs text-warning-foreground"
-                    >
-                        <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                        <span>{aiError}</span>
-                    </div>
+                    <Alert variant="warning">
+                        <AlertCircle className="size-4" />
+                        <AlertDescription>{aiError}</AlertDescription>
+                    </Alert>
                 )}
 
                 {aiEnabled && aiSummary && (

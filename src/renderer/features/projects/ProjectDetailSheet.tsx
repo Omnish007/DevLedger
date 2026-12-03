@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, FileText, FolderKanban, ListTodo, Network, NotebookPen, Users } from 'lucide-react';
 import type {
     ContactRecord,
@@ -13,11 +13,15 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RecordConnectionsPanel } from '@/components/shared/RecordConnectionsPanel';
 import { formatDate, friendlyError } from '@/lib/utils';
 import { TASK_STATUS_LABEL, TASK_STATUS_VARIANT } from '@/features/tasks/task-metadata';
-import { ProjectKnowledgeGraph } from './ProjectKnowledgeGraph';
+
+const ProjectKnowledgeGraph = lazy(() =>
+    import('./ProjectKnowledgeGraph').then((m) => ({ default: m.ProjectKnowledgeGraph })),
+);
 
 interface ProjectDetailSheetProps {
     project: ProjectRecord | null;
@@ -350,7 +354,9 @@ export function ProjectDetailSheet({
                             </TabsContent>
 
                             <TabsContent value="graph">
-                                <ProjectKnowledgeGraph projectId={project.id} onNavigate={jump} />
+                                <Suspense fallback={<Skeleton className="h-[360px] w-full rounded-xl" />}>
+                                    <ProjectKnowledgeGraph projectId={project.id} onNavigate={jump} />
+                                </Suspense>
                             </TabsContent>
                         </Tabs>
                     </div>

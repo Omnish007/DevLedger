@@ -171,6 +171,7 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                                 <button
                                     key={tab}
                                     type="button"
+                                    aria-pressed={filter === tab}
                                     data-active={filter === tab}
                                     onClick={() => setFilter(tab)}
                                     className="workspace-segmented-item capitalize"
@@ -274,7 +275,7 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                                                 title={item.title}
                                                 onClick={openTarget}
                                                 className={cn(
-                                                    'min-w-0 truncate text-left text-sm transition-colors hover:text-primary',
+                                                    'min-w-0 cursor-pointer truncate rounded-sm text-left text-sm transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                                     isUnread
                                                         ? 'font-semibold text-foreground'
                                                         : 'font-medium text-foreground',

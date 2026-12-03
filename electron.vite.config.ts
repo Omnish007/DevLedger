@@ -24,7 +24,36 @@ export default defineConfig({
                 '@domain': resolve('src/domain'),
             },
         },
-        build: { outDir: resolve('out/renderer'), emptyOutDir: true },
+        build: {
+            outDir: resolve('out/renderer'),
+            emptyOutDir: true,
+            rollupOptions: {
+                output: {
+                    manualChunks(id) {
+                        if (!id.includes('node_modules')) return undefined;
+                        if (
+                            id.includes('/react/') ||
+                            id.includes('/react-dom/') ||
+                            id.includes('/scheduler/')
+                        ) {
+                            return 'vendor-react';
+                        }
+                        if (
+                            id.includes('@tiptap') ||
+                            id.includes('prosemirror') ||
+                            id.includes('lowlight') ||
+                            id.includes('highlight.js')
+                        ) {
+                            return 'vendor-editor';
+                        }
+                        if (id.includes('radix-ui') || id.includes('@radix-ui') || id.includes('cmdk')) {
+                            return 'vendor-ui';
+                        }
+                        return undefined;
+                    },
+                },
+            },
+        },
         server: { strictPort: true, port: 3000 },
     },
 });

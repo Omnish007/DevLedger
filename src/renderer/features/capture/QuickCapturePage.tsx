@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { CheckSquare2, Clock3, NotebookPen } from 'lucide-react';
+import { AlertTriangle, CheckSquare2, Clock3, NotebookPen } from 'lucide-react';
 import type { NoteInput, TaskInput, TaskPriority } from '@shared/contracts';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -145,7 +146,7 @@ export function QuickCapturePage({ onSave, onSaveTask }: Props) {
                                         setMode(option.id);
                                         setError('');
                                     }}
-                                    className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
+                                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                                         active
                                             ? 'bg-background text-foreground shadow-xs'
                                             : 'text-muted-foreground hover:text-foreground'
@@ -161,6 +162,7 @@ export function QuickCapturePage({ onSave, onSaveTask }: Props) {
                     <div className="space-y-1.5">
                         <Label htmlFor="capture-project">Project</Label>
                         <RemoteRecordPicker
+                            id="capture-project"
                             entityType="project"
                             value={projectId}
                             selectedLabel={projectLabel}
@@ -232,13 +234,20 @@ export function QuickCapturePage({ onSave, onSaveTask }: Props) {
                     </div>
 
                     {error && (
-                        <p role="alert" className="text-xs text-danger">
-                            {error}
-                        </p>
+                        <Alert variant="destructive">
+                            <AlertTriangle className="size-4" />
+                            <AlertDescription>{error}</AlertDescription>
+                        </Alert>
                     )}
 
                     <div className="flex justify-end gap-2">
-                        <Button type="button" variant="outline" size="sm" onClick={() => window.close()}>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => window.close()}
+                        >
                             Cancel
                         </Button>
                         <Button type="submit" size="sm" disabled={busy}>

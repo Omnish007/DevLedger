@@ -113,7 +113,7 @@ export function SmartDateInsert({ onInsert }: { onInsert: (value: SmartDateRefer
                         <button
                             type="button"
                             onClick={() => setDisplayMonth(new Date())}
-                            className="min-h-6 shrink-0 rounded px-2 py-0.5 text-[11px] font-medium text-sky-600 hover:bg-sky-500/10 dark:text-sky-300"
+                            className="min-h-6 shrink-0 cursor-pointer rounded px-2 py-0.5 text-xs font-medium text-info-foreground transition-colors hover:bg-info-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             Today
                         </button>
@@ -271,8 +271,8 @@ export function SmartDateInsert({ onInsert }: { onInsert: (value: SmartDateRefer
                         <div
                             className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
                                 preview.parsed.isReminder
-                                    ? 'border-warning/22 bg-warning/12 text-warning'
-                                    : 'border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                                    ? 'border-warning/25 bg-warning-subtle text-warning-foreground'
+                                    : 'border-info/25 bg-info-subtle text-info-foreground'
                             }`}
                         >
                             <span className="inline-flex items-center gap-1.5 font-medium">

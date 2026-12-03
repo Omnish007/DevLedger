@@ -1,12 +1,13 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Plus, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, Plus, Trash2, UserRound } from 'lucide-react';
 import type { ContactInput, ContactRecord, WorkspaceNavigationTarget } from '@shared/contracts';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageControls } from '@/components/shared/PageControls';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
 import { SearchFilterInput } from '@/components/shared/SearchFilterInput';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -26,6 +27,7 @@ import {
     EmptyMedia,
     EmptyTitle,
 } from '@/components/ui/empty';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useInitialProjectFilter } from '@/hooks/useInitialProjectFilter';
 import { usePaginatedFetch } from '@/hooks/usePaginatedFetch';
 import { useProjectNames } from '@/hooks/useProjectNames';
@@ -270,12 +272,10 @@ export function ContactsPage({
                 }
             />
             {pageError && (
-                <div
-                    role="alert"
-                    className="rounded-md border border-danger/20 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
-                >
-                    {pageError}
-                </div>
+                <Alert variant="destructive">
+                    <AlertTriangle className="size-4" />
+                    <AlertDescription>{pageError}</AlertDescription>
+                </Alert>
             )}
 
             <div className="workspace-toolbar">
@@ -306,7 +306,33 @@ export function ContactsPage({
             </div>
 
             {pageLoading ? (
-                <p className="py-12 text-center text-xs text-muted-foreground">Loading contacts…</p>
+                <div
+                    role="status"
+                    aria-label="Loading contacts"
+                    className="contact-shell workspace-surface grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]"
+                >
+                    <div className="space-y-2.5 border-b border-border p-4 lg:border-b-0 lg:border-r">
+                        {Array.from({ length: 5 }).map((_, index) => (
+                            <div key={index} className="flex items-center gap-3 rounded-lg p-2">
+                                <Skeleton className="size-9 rounded-full" />
+                                <div className="flex-1 space-y-1.5">
+                                    <Skeleton className="h-4 w-2/3" />
+                                    <Skeleton className="h-3 w-1/2" />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="space-y-4 p-6">
+                        <div className="flex items-center gap-3">
+                            <Skeleton className="size-12 rounded-xl" />
+                            <div className="space-y-2">
+                                <Skeleton className="h-5 w-48" />
+                                <Skeleton className="h-3.5 w-32" />
+                            </div>
+                        </div>
+                        <Skeleton className="h-24 w-full rounded-xl" />
+                    </div>
+                </div>
             ) : (
                 activeContact && (
                     <div className="contact-shell workspace-surface grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">

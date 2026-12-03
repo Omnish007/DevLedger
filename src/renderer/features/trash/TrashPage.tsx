@@ -18,9 +18,18 @@ import { useConfirm } from '@/components/shared/confirm-context';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { usePaginatedFetch } from '@/hooks/usePaginatedFetch';
 import { formatDate, formatRelative, friendlyError } from '@/lib/utils';
 
@@ -97,15 +106,15 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
             .then((page) => {
                 if (!active) return;
                 setActiveProjects(page.items);
-                if (page.items.length > 0 && !targetProjectId) {
-                    setTargetProjectId(page.items[0]!.id);
+                if (page.items.length > 0) {
+                    setTargetProjectId((prev) => prev || page.items[0]!.id);
                 }
             })
             .catch(() => undefined);
         return () => {
             active = false;
         };
-    }, [restoreConflictItem, targetProjectId]);
+    }, [restoreConflictItem]);
 
     async function handleRestore(item: TrashItemRecord, overrideProjectId?: string | null) {
         if (item.parentDeleted && overrideProjectId === undefined) {
@@ -184,7 +193,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
     const displayError = actionError || pageError;
 
     return (
-        <div className="workspace-page mx-auto space-y-5">
+        <div className="workspace-page page-trash mx-auto space-y-5">
             <PageHeader
                 title="Trash"
                 description="Restore deleted records or permanently erase them from local storage."
@@ -214,6 +223,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                         <button
                             key={tab.id}
                             type="button"
+                            aria-pressed={typeFilter === tab.id}
                             data-active={typeFilter === tab.id}
                             onClick={() => {
                                 setOffset(0);
@@ -240,18 +250,37 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
 
             <div className="workspace-surface overflow-hidden rounded-[var(--workspace-radius)]">
                 {loading ? (
-                    <p className="py-12 text-center text-xs text-muted-foreground">Loading Trash…</p>
-                ) : items.length === 0 ? (
-                    <div className="py-14 text-center">
-                        <Trash2 className="mx-auto mb-2.5 size-5 text-muted-foreground" />
-                        <p className="text-sm font-medium">
-                            {query || typeFilter !== 'all' ? 'No matching items in Trash' : 'Trash is empty'}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            Deleted projects, tasks, notes, documents, and contacts appear here before
-                            permanent purge.
-                        </p>
+                    <div role="status" aria-label="Loading Trash" className="divide-y divide-border/60">
+                        {Array.from({ length: 5 }).map((_, index) => (
+                            <div key={index} className="flex items-center justify-between gap-3 px-4 py-3.5">
+                                <div className="flex flex-1 items-center gap-3">
+                                    <Skeleton className="size-8 rounded-lg" />
+                                    <div className="flex-1 space-y-1.5">
+                                        <Skeleton className="h-4 w-2/5" />
+                                        <Skeleton className="h-3 w-3/5" />
+                                    </div>
+                                </div>
+                                <Skeleton className="h-8 w-24" />
+                            </div>
+                        ))}
                     </div>
+                ) : items.length === 0 ? (
+                    <Empty className="border-none py-14">
+                        <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                                <Trash2 className="size-5" />
+                            </EmptyMedia>
+                            <EmptyTitle>
+                                {query || typeFilter !== 'all'
+                                    ? 'No matching items in Trash'
+                                    : 'Trash is empty'}
+                            </EmptyTitle>
+                            <EmptyDescription>
+                                Deleted projects, tasks, notes, documents, and contacts appear here before
+                                permanent purge.
+                            </EmptyDescription>
+                        </EmptyHeader>
+                    </Empty>
                 ) : (
                     <div className="divide-y divide-border">
                         {items.map((item) => {
@@ -274,12 +303,12 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                                                 <span className="truncate text-sm font-medium text-foreground">
                                                     {item.title}
                                                 </span>
-                                                <Badge variant="outline" className="text-[10px] capitalize">
+                                                <Badge variant="outline" className="capitalize">
                                                     {item.entityType}
                                                 </Badge>
                                                 {item.parentDeleted && (
-                                                    <Badge variant="warning" className="gap-1 text-[10px]">
-                                                        <AlertTriangle className="size-2.5" />
+                                                    <Badge variant="warning" className="gap-1">
+                                                        <AlertTriangle className="size-3" />
                                                         Parent project deleted
                                                     </Badge>
                                                 )}
@@ -335,7 +364,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
 
             <Dialog
                 open={Boolean(restoreConflictItem)}
-                onOpenChange={(open) => !open && setRestoreConflictItem(null)}
+                onOpenChange={(open) => !open && busyKey === null && setRestoreConflictItem(null)}
             >
                 <DialogContent className="w-[min(94vw,480px)]">
                     <DialogHeader>
@@ -366,10 +395,11 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                                 ))}
                             </NativeSelect>
                         </div>
-                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <DialogFooter>
                             <Button
                                 type="button"
                                 variant="outline"
+                                disabled={busyKey !== null}
                                 onClick={() => setRestoreConflictItem(null)}
                             >
                                 Cancel
@@ -377,6 +407,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                             <Button
                                 type="button"
                                 disabled={
+                                    busyKey !== null ||
                                     !restoreConflictItem ||
                                     (restoreConflictItem.entityType === 'task' && !targetProjectId)
                                 }
@@ -387,7 +418,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                             >
                                 Restore into destination
                             </Button>
-                        </div>
+                        </DialogFooter>
                     </div>
                 </DialogContent>
             </Dialog>

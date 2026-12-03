@@ -79,7 +79,7 @@ export function TaskItemNodeView({ node, editor, getPos, updateAttributes }: Rea
                         onClick={() => options.onOpenLinkedTask?.(linkedTaskId)}
                         title="Open linked task"
                         aria-label="Open linked task"
-                        className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-success/30 bg-success-subtle px-2 py-0.5 text-[11px] font-medium text-success-foreground transition-colors hover:bg-success-subtle/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <span>Task</span>
                         <ArrowUpRight className="size-2.5" />

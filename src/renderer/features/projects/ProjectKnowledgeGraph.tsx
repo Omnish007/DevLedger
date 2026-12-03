@@ -15,49 +15,44 @@ import {
 } from 'lucide-react';
 import type { EntityType, ProjectGraphData, WorkspaceNavigationTarget } from '@shared/contracts';
 import { layoutProjectKnowledgeGraph, type PositionedGraphNode } from '@domain/knowledge-graph-layout';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { targetFromRecord } from '@/lib/navigation';
 import { cn, friendlyError } from '@/lib/utils';
 
-const NODE_STYLE: Record<
-    EntityType,
-    { label: string; fill: string; stroke: string; text: string; radius: number }
-> = {
+const NODE_STYLE: Record<EntityType, { label: string; fill: string; stroke: string; radius: number }> = {
     project: {
         label: 'Project',
-        fill: '#2563eb',
-        stroke: '#93c5fd',
-        text: '#ffffff',
+        fill: 'var(--primary)',
+        stroke: 'color-mix(in oklab, var(--primary) 35%, var(--card))',
         radius: 22,
     },
     note: {
         label: 'Notes',
-        fill: '#7c3aed',
-        stroke: '#c4b5fd',
-        text: '#ffffff',
+        fill: 'var(--info)',
+        stroke: 'color-mix(in oklab, var(--info) 35%, var(--card))',
         radius: 15,
     },
     task: {
         label: 'Tasks',
-        fill: '#0d9488',
-        stroke: '#5eead4',
-        text: '#ffffff',
+        fill: 'var(--success)',
+        stroke: 'color-mix(in oklab, var(--success) 35%, var(--card))',
         radius: 14,
     },
     document: {
         label: 'Docs',
-        fill: '#d97706',
-        stroke: '#fcd34d',
-        text: '#ffffff',
+        fill: 'var(--warning)',
+        stroke: 'color-mix(in oklab, var(--warning) 35%, var(--card))',
         radius: 14,
     },
     contact: {
         label: 'Contacts',
-        fill: '#db2777',
-        stroke: '#f9a8d4',
-        text: '#ffffff',
+        fill: 'var(--danger)',
+        stroke: 'color-mix(in oklab, var(--danger) 35%, var(--card))',
         radius: 13,
     },
 };
@@ -184,32 +179,41 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
 
     if (loading) {
         return (
-            <div className="rounded-xl border border-border/80 bg-surface-subtle/30 py-14 text-center text-xs text-muted-foreground">
-                Building project knowledge graph…
+            <div role="status" aria-label="Building project knowledge graph" className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-8 flex-1" />
+                    <Skeleton className="h-7 w-40" />
+                </div>
+                <Skeleton className="h-[360px] w-full rounded-xl" />
             </div>
         );
     }
 
     if (error) {
         return (
-            <div className="space-y-3 rounded-xl border border-danger/35 bg-danger/10 p-4 text-xs text-danger">
-                <p>{error}</p>
-                <Button type="button" size="sm" variant="outline" onClick={() => void loadGraph()}>
-                    <RefreshCw className="size-3.5" />
-                    Retry
-                </Button>
-            </div>
+            <Alert variant="destructive">
+                <AlertTriangle className="size-4" />
+                <AlertDescription className="space-y-2.5">
+                    <p>{error}</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => void loadGraph()}>
+                        <RefreshCw className="size-3.5" />
+                        Retry
+                    </Button>
+                </AlertDescription>
+            </Alert>
         );
     }
 
     if (!graph || graph.nodes.length <= 1) {
         return (
-            <div className="rounded-xl border border-dashed border-border/80 bg-surface-subtle/20 py-12 text-center text-xs text-muted-foreground">
-                <p className="font-medium text-foreground">No connected records yet</p>
-                <p className="mt-1">
-                    Add notes, tasks, documents, or @mentions in this project to visualize its graph.
-                </p>
-            </div>
+            <Empty className="py-10">
+                <EmptyHeader>
+                    <EmptyTitle>No connected records yet</EmptyTitle>
+                    <EmptyDescription>
+                        Add notes, tasks, documents, or @mentions in this project to visualize its graph.
+                    </EmptyDescription>
+                </EmptyHeader>
+            </Empty>
         );
     }
 
@@ -236,7 +240,7 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
                                 onClick={() => toggleType(type)}
                                 aria-pressed={active}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                                    'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                     active
                                         ? 'border-border bg-card text-foreground'
                                         : 'border-border/50 bg-transparent text-muted-foreground opacity-55',
@@ -289,13 +293,13 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
             </div>
 
             {graph.truncated && (
-                <div className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                    <AlertTriangle className="size-3.5 shrink-0" />
-                    <span>
+                <Alert variant="warning" className="px-3 py-2 text-xs">
+                    <AlertTriangle className="size-3.5" />
+                    <AlertDescription className="text-xs">
                         Showing {graph.nodes.length} most recent nodes of {graph.totalAvailableNodes} total
                         records in this project.
-                    </span>
-                </div>
+                    </AlertDescription>
+                </Alert>
             )}
 
             <div className="relative h-[360px] w-full overflow-hidden rounded-xl border border-border/80 bg-surface-subtle/35">
@@ -339,13 +343,13 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
                                 edge.targetKey === selectedKey;
                             const strokeColor =
                                 edge.kind === 'blocker'
-                                    ? '#ef4444'
+                                    ? 'var(--danger)'
                                     : edge.kind === 'dependency'
-                                      ? '#f59e0b'
+                                      ? 'var(--warning)'
                                       : edge.kind === 'mention'
-                                        ? '#8b5cf6'
+                                        ? 'var(--info)'
                                         : edge.kind === 'link'
-                                          ? '#10b981'
+                                          ? 'var(--success)'
                                           : 'currentColor';
                             return (
                                 <line
@@ -378,15 +382,33 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
                                 <g
                                     key={node.key}
                                     data-graph-node="true"
+                                    role="button"
+                                    tabIndex={0}
+                                    aria-label={`${node.title} (${style.label})`}
+                                    aria-pressed={isSelected}
                                     transform={`translate(${node.x}, ${node.y})`}
                                     onClick={() => setSelectedKey(node.key)}
                                     onDoubleClick={() => openSelectedNode(node)}
-                                    style={{ cursor: 'pointer', opacity: isNeighbor ? 1 : 0.22 }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === ' ') {
+                                            e.preventDefault();
+                                            setSelectedKey(node.key);
+                                        } else if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            if (isSelected && node.type !== 'project') {
+                                                openSelectedNode(node);
+                                            } else {
+                                                setSelectedKey(node.key);
+                                            }
+                                        }
+                                    }}
+                                    className="cursor-pointer outline-none focus-visible:[&>circle]:stroke-[var(--ring)] focus-visible:[&>circle]:stroke-[3]"
+                                    style={{ opacity: isNeighbor ? 1 : 0.22 }}
                                 >
                                     <circle
                                         r={style.radius + (isSelected ? 4 : 0)}
                                         fill={style.fill}
-                                        stroke={isSelected ? '#ffffff' : style.stroke}
+                                        stroke={isSelected ? 'var(--foreground)' : style.stroke}
                                         strokeWidth={isSelected ? 3 : 1.5}
                                     />
                                     <text
@@ -415,11 +437,11 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
                                 <p className="truncate font-semibold text-foreground">{selectedNode.title}</p>
-                                <Badge variant="outline" className="text-[10px] capitalize">
+                                <Badge variant="outline" className="capitalize">
                                     {selectedNode.type}
                                 </Badge>
                             </div>
-                            <p className="truncate text-[11px] text-muted-foreground">
+                            <p className="truncate text-xs text-muted-foreground">
                                 {selectedNode.subtitle} · {connectedEdges.length} connection
                                 {connectedEdges.length === 1 ? '' : 's'}
                             </p>
@@ -430,7 +452,6 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="h-7.5 gap-1 text-xs"
                             onClick={() => openSelectedNode(selectedNode)}
                         >
                             Open {selectedNode.type}
@@ -439,8 +460,9 @@ export function ProjectKnowledgeGraph({ projectId, onNavigate }: ProjectKnowledg
                     )}
                 </div>
             ) : (
-                <p className="text-[11px] text-muted-foreground">
-                    Click any node to highlight its connections, or double-click to open it.
+                <p className="text-xs text-muted-foreground">
+                    Click or focus any node to highlight its connections, or press Enter twice / double-click
+                    to open it.
                 </p>
             )}
         </div>

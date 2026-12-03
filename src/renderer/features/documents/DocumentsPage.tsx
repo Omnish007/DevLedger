@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import {
     AlertCircle,
     Archive,
@@ -17,9 +17,19 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { PageControls } from '@/components/shared/PageControls';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
 import { SearchFilterInput } from '@/components/shared/SearchFilterInput';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Empty,
+    EmptyContent,
+    EmptyDescription,
+    EmptyHeader,
+    EmptyMedia,
+    EmptyTitle,
+} from '@/components/ui/empty';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useInitialProjectFilter } from '@/hooks/useInitialProjectFilter';
 import { useMultiSelect } from '@/hooks/useMultiSelect';
 import { usePaginatedFetch } from '@/hooks/usePaginatedFetch';
@@ -66,6 +76,7 @@ export function DocumentsPage({
 }: Props) {
     const confirm = useConfirm();
     const selection = useMultiSelect();
+    const shiftKeyRef = useRef(false);
     const { projectId, setProjectId, offset, setOffset } = useInitialProjectFilter(
         initialProjectId,
         'all',
@@ -273,13 +284,10 @@ export function DocumentsPage({
                 }}
             />
             {(pageError || notice) && (
-                <div
-                    role={pageError || noticeIsError ? 'alert' : 'status'}
-                    className={`flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${pageError || noticeIsError ? 'border-danger/20 bg-danger-subtle text-danger-foreground' : 'border-border bg-surface-subtle text-foreground'}`}
-                >
-                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                    <span>{pageError || notice}</span>
-                </div>
+                <Alert variant={pageError || noticeIsError ? 'destructive' : 'info'}>
+                    <AlertCircle className="size-4" />
+                    <AlertDescription>{pageError || notice}</AlertDescription>
+                </Alert>
             )}
 
             <div className="workspace-surface overflow-x-auto">
@@ -294,9 +302,32 @@ export function DocumentsPage({
                             <span className="text-right">Action</span>
                         </div>
                         {pageLoading ? (
-                            <p className="py-10 text-center text-xs text-muted-foreground">
-                                Loading documents…
-                            </p>
+                            <div
+                                role="status"
+                                aria-label="Loading documents"
+                                className="divide-y divide-border/60"
+                            >
+                                {Array.from({ length: 6 }).map((_, index) => (
+                                    <div
+                                        key={index}
+                                        className="grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_116px] items-center gap-3 px-4 py-3"
+                                    >
+                                        <div className="flex items-center gap-2.5">
+                                            <Skeleton className="size-4 rounded" />
+                                            <Skeleton className="size-4 rounded" />
+                                            <div className="flex-1 space-y-1">
+                                                <Skeleton className="h-4 w-3/5" />
+                                                <Skeleton className="h-3 w-2/5" />
+                                            </div>
+                                        </div>
+                                        <Skeleton className="h-3.5 w-24" />
+                                        <Skeleton className="h-3.5 w-12" />
+                                        <Skeleton className="h-5 w-20 rounded-md" />
+                                        <Skeleton className="h-3.5 w-16" />
+                                        <Skeleton className="ml-auto h-7 w-20" />
+                                    </div>
+                                ))}
+                            </div>
                         ) : (
                             visible.map((doc) => (
                                 <div
@@ -307,13 +338,19 @@ export function DocumentsPage({
                                         <Checkbox
                                             checked={selection.selectedSet.has(doc.id)}
                                             aria-label={`Select document ${doc.title}`}
-                                            onCheckedChange={() =>
+                                            onClick={(event) => {
+                                                shiftKeyRef.current = event.shiftKey;
+                                                event.stopPropagation();
+                                            }}
+                                            onCheckedChange={() => {
+                                                const withShift = shiftKeyRef.current;
+                                                shiftKeyRef.current = false;
                                                 selection.toggleOne(
                                                     doc.id,
-                                                    false,
+                                                    withShift,
                                                     visible.map((item) => item.id),
-                                                )
-                                            }
+                                                );
+                                            }}
                                         />
                                         <FileText className="size-4 shrink-0 text-muted-foreground" />
                                         <div className="min-w-0">
@@ -321,7 +358,7 @@ export function DocumentsPage({
                                                 type="button"
                                                 onClick={() => void openDocument(doc.id)}
                                                 disabled={doc.encrypted && !vaultUnlocked}
-                                                className="max-w-full truncate text-left text-sm font-medium hover:underline disabled:opacity-60"
+                                                className="max-w-full cursor-pointer truncate rounded-sm text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
                                             >
                                                 {doc.title}
                                             </button>
@@ -340,7 +377,7 @@ export function DocumentsPage({
                                                     recordId: doc.projectId!,
                                                 })
                                             }
-                                            className="min-h-6 truncate text-left text-xs text-muted-foreground hover:text-foreground hover:underline"
+                                            className="min-h-6 cursor-pointer truncate rounded-sm text-left text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                         >
                                             {projectNames[doc.projectId] ?? 'Project'}
                                         </button>
@@ -385,22 +422,48 @@ export function DocumentsPage({
                     </div>
                 ) : (
                     !pageError && (
-                        <div className="py-14 text-center">
-                            <FolderOpen className="mx-auto mb-2.5 size-5 text-muted-foreground" />
-                            <p className="text-sm font-medium">No documents yet</p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                Import PDFs, Word docs, spreadsheets, CSV or Markdown files.
-                            </p>
-                            <Button
-                                className="mt-4"
-                                size="sm"
-                                onClick={() => void importFile()}
-                                disabled={busy || (protectWithVault && !vaultUnlocked)}
-                            >
-                                <Plus className="size-3.5" />
-                                Import first document
-                            </Button>
-                        </div>
+                        <Empty className="border-none py-14">
+                            <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                    <FolderOpen className="size-5" />
+                                </EmptyMedia>
+                                <EmptyTitle>
+                                    {query || projectId !== 'all' || showArchived
+                                        ? 'No matching documents'
+                                        : 'No documents yet'}
+                                </EmptyTitle>
+                                <EmptyDescription>
+                                    {query || projectId !== 'all' || showArchived
+                                        ? 'Adjust or clear your filters to see documents in your workspace.'
+                                        : 'Import PDFs, Word docs, spreadsheets, CSV or Markdown files.'}
+                                </EmptyDescription>
+                            </EmptyHeader>
+                            <EmptyContent>
+                                {query || projectId !== 'all' || showArchived ? (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            setQuery('');
+                                            setProjectId('all');
+                                            setShowArchived(false);
+                                            setOffset(0);
+                                        }}
+                                    >
+                                        Clear filters
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        size="sm"
+                                        onClick={() => void importFile()}
+                                        disabled={busy || (protectWithVault && !vaultUnlocked)}
+                                    >
+                                        <Plus className="size-3.5" />
+                                        Import first document
+                                    </Button>
+                                )}
+                            </EmptyContent>
+                        </Empty>
                     )
                 )}
             </div>

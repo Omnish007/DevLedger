@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
     Activity,
+    AlertTriangle,
+    CheckCircle2,
     FileText,
     HardDriveDownload,
     ShieldCheck,
@@ -17,6 +19,7 @@ import type {
     VaultStatus,
 } from '@shared/contracts';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { friendlyError } from '@/lib/utils';
 import { SettingsAiTab } from './SettingsAiTab';
 import { SettingsBackupTab } from './SettingsBackupTab';
@@ -114,8 +117,12 @@ export function SettingsPage(props: Props) {
                             key={id}
                             type="button"
                             aria-current={section === id ? 'page' : undefined}
-                            onClick={() => setSection(id)}
-                            className={`flex min-h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${section === id ? 'bg-accent font-semibold text-accent-foreground shadow-2xs' : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'}`}
+                            onClick={() => {
+                                setSection(id);
+                                setError('');
+                                setMessage('');
+                            }}
+                            className={`flex min-h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${section === id ? 'bg-accent font-semibold text-accent-foreground shadow-2xs' : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'}`}
                         >
                             <Icon className="size-4 shrink-0 opacity-85" aria-hidden="true" />
                             <span>{label}</span>
@@ -125,20 +132,16 @@ export function SettingsPage(props: Props) {
 
                 <div className="min-w-0 space-y-5">
                     {error && (
-                        <p
-                            role="alert"
-                            className="rounded-xl border border-danger/20 bg-danger-subtle px-4 py-3 text-xs text-danger-foreground"
-                        >
-                            {error}
-                        </p>
+                        <Alert variant="destructive">
+                            <AlertTriangle className="size-4" />
+                            <AlertDescription>{error}</AlertDescription>
+                        </Alert>
                     )}
                     {message && (
-                        <p
-                            role="status"
-                            className="rounded-xl border border-border bg-surface-subtle px-4 py-3 text-xs text-foreground"
-                        >
-                            {message}
-                        </p>
+                        <Alert variant="success" role="status">
+                            <CheckCircle2 className="size-4" />
+                            <AlertDescription>{message}</AlertDescription>
+                        </Alert>
                     )}
 
                     {section === 'general' && (

@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { FolderKanban, Plus, Upload } from 'lucide-react';
+import { AlertTriangle, FolderKanban, Plus, Upload } from 'lucide-react';
 import type {
     ProjectInput,
     ProjectRecord,
@@ -11,7 +11,17 @@ import type {
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageControls } from '@/components/shared/PageControls';
 import { SearchFilterInput } from '@/components/shared/SearchFilterInput';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import {
+    Empty,
+    EmptyContent,
+    EmptyDescription,
+    EmptyHeader,
+    EmptyMedia,
+    EmptyTitle,
+} from '@/components/ui/empty';
+import { Skeleton } from '@/components/ui/skeleton';
 import { usePaginatedFetch } from '@/hooks/usePaginatedFetch';
 import { friendlyError } from '@/lib/utils';
 import { ProjectCard } from './ProjectCard';
@@ -198,12 +208,10 @@ export function ProjectsPage({
                 }
             />
             {pageError && (
-                <div
-                    role="alert"
-                    className="rounded-md border border-danger/20 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
-                >
-                    {pageError}
-                </div>
+                <Alert variant="destructive">
+                    <AlertTriangle className="size-4" />
+                    <AlertDescription>{pageError}</AlertDescription>
+                </Alert>
             )}
 
             <div className="workspace-toolbar justify-between">
@@ -223,6 +231,7 @@ export function ProjectsPage({
                         <button
                             key={String(archivedTab)}
                             type="button"
+                            aria-pressed={showArchived === archivedTab}
                             data-active={showArchived === archivedTab}
                             onClick={() => {
                                 setOffset(0);
@@ -237,7 +246,26 @@ export function ProjectsPage({
             </div>
 
             {loading || pageLoading ? (
-                <p className="py-12 text-center text-xs text-muted-foreground">Loading projects…</p>
+                <div
+                    role="status"
+                    aria-label="Loading projects"
+                    className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3"
+                >
+                    {Array.from({ length: 6 }).map((_, index) => (
+                        <div
+                            key={index}
+                            className="space-y-3 rounded-[var(--workspace-radius)] border border-border bg-card p-4 shadow-[var(--shadow-xs)]"
+                        >
+                            <div className="flex items-center gap-2">
+                                <Skeleton className="size-8 rounded-lg" />
+                                <Skeleton className="h-5 w-20 rounded-full" />
+                            </div>
+                            <Skeleton className="h-5 w-3/4" />
+                            <Skeleton className="h-4 w-full" />
+                            <Skeleton className="h-2 w-full rounded-full" />
+                        </div>
+                    ))}
+                </div>
             ) : pageRows.length ? (
                 <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
                     {pageRows.map((project) => (
@@ -272,28 +300,37 @@ export function ProjectsPage({
                 </div>
             ) : (
                 !pageError && (
-                    <div className="rounded-xl border border-dashed border-border/80 bg-card/50 py-14 text-center">
-                        <FolderKanban className="mx-auto mb-2.5 size-5 text-muted-foreground" />
-                        <p className="text-sm font-medium">
-                            {query ? 'No matching projects' : 'No projects yet'}
-                        </p>
-                        <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-                            Create a project to keep notes, tasks, documents and contacts together.
-                        </p>
-                        {!query && (
-                            <Button
-                                className="mt-4"
-                                size="sm"
-                                onClick={() => {
-                                    resetForm();
-                                    setOpen(true);
-                                }}
-                            >
-                                <Plus className="size-3.5" />
-                                Create project
-                            </Button>
-                        )}
-                    </div>
+                    <Empty>
+                        <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                                <FolderKanban className="size-5" />
+                            </EmptyMedia>
+                            <EmptyTitle>{query ? 'No matching projects' : 'No projects yet'}</EmptyTitle>
+                            <EmptyDescription>
+                                {query
+                                    ? 'Try clearing or adjusting your project filter.'
+                                    : 'Create a project to keep notes, tasks, documents and contacts together.'}
+                            </EmptyDescription>
+                        </EmptyHeader>
+                        <EmptyContent>
+                            {query ? (
+                                <Button size="sm" variant="outline" onClick={() => setQuery('')}>
+                                    Clear filter
+                                </Button>
+                            ) : (
+                                <Button
+                                    size="sm"
+                                    onClick={() => {
+                                        resetForm();
+                                        setOpen(true);
+                                    }}
+                                >
+                                    <Plus className="size-3.5" />
+                                    Create project
+                                </Button>
+                            )}
+                        </EmptyContent>
+                    </Empty>
                 )
             )}
 

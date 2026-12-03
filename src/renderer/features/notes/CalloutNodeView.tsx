@@ -10,26 +10,26 @@ const VARIANT_META: Record<
     info: {
         label: 'Info',
         icon: Info,
-        accentClass: 'border-sky-500/35 bg-sky-500/[0.07]',
-        badgeClass: 'text-sky-600 dark:text-sky-300',
+        accentClass: 'border-info/30 bg-info-subtle/60',
+        badgeClass: 'text-info-foreground',
     },
     tip: {
         label: 'Tip',
         icon: Lightbulb,
-        accentClass: 'border-emerald-500/35 bg-emerald-500/[0.07]',
-        badgeClass: 'text-emerald-600 dark:text-emerald-300',
+        accentClass: 'border-success/30 bg-success-subtle/60',
+        badgeClass: 'text-success-foreground',
     },
     warning: {
         label: 'Warning',
         icon: AlertTriangle,
-        accentClass: 'border-amber-500/40 bg-amber-500/[0.08]',
-        badgeClass: 'text-amber-700 dark:text-amber-300',
+        accentClass: 'border-warning/35 bg-warning-subtle/70',
+        badgeClass: 'text-warning-foreground',
     },
     danger: {
         label: 'Danger',
         icon: ShieldAlert,
-        accentClass: 'border-rose-500/40 bg-rose-500/[0.08]',
-        badgeClass: 'text-rose-600 dark:text-rose-300',
+        accentClass: 'border-danger/35 bg-danger-subtle/70',
+        badgeClass: 'text-danger-foreground',
     },
 };
 

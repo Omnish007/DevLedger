@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { LockKeyhole } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, LockKeyhole } from 'lucide-react';
 import type { VaultStatus } from '@shared/contracts';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -72,20 +73,16 @@ export function SettingsVaultTab({
     return (
         <div className="space-y-5 text-xs">
             {error && (
-                <p
-                    role="alert"
-                    className="rounded-xl border border-danger/20 bg-danger-subtle px-4 py-3 text-danger-foreground"
-                >
-                    {error}
-                </p>
+                <Alert variant="destructive">
+                    <AlertTriangle className="size-4" />
+                    <AlertDescription>{error}</AlertDescription>
+                </Alert>
             )}
             {message && (
-                <p
-                    role="status"
-                    className="rounded-xl border border-border bg-surface-subtle px-4 py-3 text-foreground"
-                >
-                    {message}
-                </p>
+                <Alert variant="success" role="status">
+                    <CheckCircle2 className="size-4" />
+                    <AlertDescription>{message}</AlertDescription>
+                </Alert>
             )}
 
             <section className="workspace-surface space-y-5 p-6">
