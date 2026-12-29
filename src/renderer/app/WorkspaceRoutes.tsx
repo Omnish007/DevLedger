@@ -332,6 +332,9 @@ export function WorkspaceRoutes({
             )}
             {activeView === 'settings' && (
                 <SettingsPage
+                    initialSection={navTarget.settingsSection}
+                    focusApprovalId={navTarget.settingsSection === 'mcp' ? navTarget.recordId : undefined}
+                    onNavigateTarget={(target) => void onNavigateTarget(target)}
                     metadata={metadata}
                     settings={settings}
                     vaultStatus={vaultStatus}

@@ -15,10 +15,14 @@ import {
     moveNoteFolder,
 } from '../../src/main/services/workspace/note-folders.ts';
 import { buildProjectContextPack } from '../../src/main/services/context-pack.ts';
+import {
+    isMcpApprovalNotification,
+    isMcpDeniedRetryNotification,
+} from '../../src/domain/mcp-approval-notification.ts';
 import { McpGatewayService } from '../../src/main/mcp/gateway.ts';
 import { handleMcpJsonRpc } from '../../src/main/mcp/protocol.ts';
 
-test('Notes Explorer folders, Auto-Ledger, OCC, idempotency, NDA policy, and MCP security work end to end', () => {
+test('Notes Explorer folders, Auto-Ledger, OCC, idempotency, NDA policy, and MCP security work end to end', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'devledger-mcp-'));
     const db = openDatabase(join(dir, 'test.sqlite'));
     try {
@@ -108,9 +112,24 @@ test('Notes Explorer folders, Auto-Ledger, OCC, idempotency, NDA policy, and MCP
         assert.equal(staleUpdate.isError, true);
         assert.match(staleUpdate.content[0]!.text, /Conflict/i);
 
-        // Soft-delete moves to Trash (recoverable!)
-        const trashRes = callTool(local.client, 'notes_write', { action: 'trash', id: adrData.entityId });
-        assert.equal(JSON.parse(trashRes.content[0]!.text).recoverable, true);
+        // Soft-delete requires human approval, executes on approval, and never re-executes on retry
+        const trashReq = JSON.parse(
+            callTool(local.client, 'notes_write', { action: 'trash', id: adrData.entityId }).content[0]!.text,
+        );
+        assert.equal(trashReq.status, 'approval_required');
+        const trashReqDup = JSON.parse(
+            callTool(local.client, 'notes_write', { action: 'trash', id: adrData.entityId }).content[0]!.text,
+        );
+        assert.equal(trashReqDup.deduplicated, true);
+        assert.equal(trashReqDup.approvalId, trashReq.approvalId);
+        assert.equal(gw.listPendingApprovals().length, 1);
+
+        await gw.resolveApproval(trashReq.approvalId, 'approved');
+        assert.equal(gw.listPendingApprovals().length, 0);
+        const trashRetry = JSON.parse(
+            callTool(local.client, 'notes_write', { action: 'trash', id: adrData.entityId }).content[0]!.text,
+        );
+        assert.equal(trashRetry.status, 'already_approved_and_executed');
 
         // Permanent purge queues approval instead of deleting blindly
         const purgeReq = callTool(local.client, 'trash', {
@@ -148,7 +167,7 @@ test('Notes Explorer folders, Auto-Ledger, OCC, idempotency, NDA policy, and MCP
     }
 });
 
-test('expanded MCP actions cover non-security manual tasks while blocking sensitive settings', () => {
+test('expanded MCP actions cover non-security manual tasks while blocking sensitive settings', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'devledger-mcp-full-'));
     const db = openDatabase(join(dir, 'test.sqlite'));
     try {
@@ -207,9 +226,12 @@ test('expanded MCP actions cover non-security manual tasks while blocking sensit
             ).name,
             'Daily Standup',
         );
+        const delTplReq = JSON.parse(call('ops', { action: 'delete_template', id: tpl.id }).content[0]!.text);
+        assert.equal(delTplReq.status, 'approval_required');
+        await gw.resolveApproval(delTplReq.approvalId, 'approved');
         assert.equal(
-            JSON.parse(call('ops', { action: 'delete_template', id: tpl.id }).content[0]!.text).deleted,
-            true,
+            ws.listNoteTemplates().some((item) => item.id === tpl.id),
+            false,
         );
 
         const tag = JSON.parse(call('ops', { action: 'create_tag', name: 'backend' }).content[0]!.text);
@@ -219,9 +241,15 @@ test('expanded MCP actions cover non-security manual tasks while blocking sensit
                 .text,
         );
         assert.equal(noteTags.length, 1);
+        const delTagReq = JSON.parse(call('ops', { action: 'delete_tag', id: tag.id }).content[0]!.text);
+        assert.equal(delTagReq.status, 'approval_required');
+        await gw.resolveApproval(delTagReq.approvalId, 'approved');
         assert.equal(
-            JSON.parse(call('ops', { action: 'delete_tag', id: tag.id }).content[0]!.text).deleted,
-            true,
+            JSON.parse(
+                call('ops', { action: 'get_entity_tags', targetType: 'note', targetId: note.id }).content[0]!
+                    .text,
+            ).length,
+            0,
         );
 
         const depsRes = JSON.parse(
@@ -251,10 +279,7 @@ test('expanded MCP actions cover non-security manual tasks while blocking sensit
             true,
         );
 
-        // Safe UI settings allowlist blocks sensitive keys
-        const setTheme = call('ops', { action: 'set_ui_setting', settingKey: 'theme', settingValue: 'dark' });
-        assert.equal(setTheme.isError, false);
-        assert.equal(JSON.parse(call('ops', { action: 'get_ui_settings' }).content[0]!.text).theme, 'dark');
+        // Safe UI settings allowlist blocks sensitive keys immediately; allowed keys require approval
         const blocked = call('ops', {
             action: 'set_ui_setting',
             settingKey: 'vault.deviceUnlockEnabled',
@@ -262,11 +287,46 @@ test('expanded MCP actions cover non-security manual tasks while blocking sensit
         });
         assert.equal(blocked.isError, true);
 
-        // Trash empty requires approval; project soft-delete works
+        const setThemeReq = JSON.parse(
+            call('ops', { action: 'set_ui_setting', settingKey: 'theme', settingValue: 'dark' }).content[0]!
+                .text,
+        );
+        assert.equal(setThemeReq.status, 'approval_required');
+        await gw.resolveApproval(setThemeReq.approvalId, 'denied');
+        assert.equal(gw.listPendingApprovals().length, 0);
+        assert.notEqual(
+            JSON.parse(call('ops', { action: 'get_ui_settings' }).content[0]!.text).theme,
+            'dark',
+        );
+        const deniedRetry = JSON.parse(
+            call('ops', { action: 'set_ui_setting', settingKey: 'theme', settingValue: 'dark' }).content[0]!
+                .text,
+        );
+        assert.equal(deniedRetry.status, 'denied');
+        assert.equal(gw.listPendingApprovals().length, 0);
+
+        const setThemeReq2 = JSON.parse(
+            call('ops', { action: 'set_ui_setting', settingKey: 'theme', settingValue: 'light' }).content[0]!
+                .text,
+        );
+        assert.equal(setThemeReq2.status, 'approval_required');
+        await gw.resolveApproval(setThemeReq2.approvalId, 'approved');
+        assert.equal(JSON.parse(call('ops', { action: 'get_ui_settings' }).content[0]!.text).theme, 'light');
+
+        // Trash empty & project soft-delete require approval
         const emptyReq = JSON.parse(call('trash', { action: 'request_empty' }).content[0]!.text);
         assert.equal(emptyReq.status, 'approval_required');
-        const projTrash = call('projects', { action: 'trash', id: proj.id, mode: 'detach' });
-        assert.equal(projTrash.isError, false);
+        const emptyReqDup = JSON.parse(call('trash', { action: 'request_empty' }).content[0]!.text);
+        assert.equal(emptyReqDup.deduplicated, true);
+        const projTrashReq = JSON.parse(
+            call('projects', { action: 'trash', id: proj.id, mode: 'detach' }).content[0]!.text,
+        );
+        assert.equal(projTrashReq.status, 'approval_required');
+        await gw.resolveApproval(projTrashReq.approvalId, 'approved');
+        assert.equal(
+            gw.listPendingApprovals().some((item) => item.id === projTrashReq.approvalId),
+            false,
+        );
     } finally {
         db.close();
         rmSync(dir, { recursive: true, force: true });
@@ -282,7 +342,25 @@ test('secrets_meta:request_reveal deduplicates approvals and returns only redact
         const vault = new VaultService(db);
         await vault.setup('correct-horse-battery-staple-99');
         const secretBlocks = new SecretBlockService(db, vault);
-        const gw = new McpGatewayService(db, ws, ops, undefined, { secretBlocks });
+        const notifications = new NotificationInboxService(db);
+        const dispatched: Array<{ id: string; title: string; body: string; entityId: string | null }> = [];
+        const mutatedTopics: string[][] = [];
+        const gw = new McpGatewayService(
+            db,
+            ws,
+            ops,
+            (topics) => {
+                mutatedTopics.push(topics);
+            },
+            {
+                secretBlocks,
+                notifications,
+                onDispatchNotifications: (items) => {
+                    dispatched.push(...items);
+                    return true;
+                },
+            },
+        );
         const deps = { db, workspace: ws, operations: ops, policy: gw.policy, secretBlocks };
         const client = gw.createClient({
             name: 'Env Helper',
@@ -326,15 +404,53 @@ test('secrets_meta:request_reveal deduplicates approvals and returns only redact
         assert.equal(pending[0]?.actionLabel, 'Share redacted .env variable names (no values)');
         assert.equal(pending[0]?.targetLabel, 'StayLuxe BE env (env)');
         assert.equal(pending[0]?.noteTitle, 'Env');
+        assert.equal(pending[0]?.noteId, note.id);
         assert.equal(pending[0]?.projectName, 'StayLuxe');
+        assert.equal(pending[0]?.projectId, proj.id);
+        assert.equal(pending[0]?.targetEntityType, 'note');
+        assert.equal(pending[0]?.targetEntityId, note.id);
         assert.equal(pending[0]?.reason, 'docs');
 
-        // After approval, only strict env variable names are returned (zero values/comments/raw lines)
-        gw.resolveApproval(req1.approvalId, 'approved');
+        // Approval request creates exactly 1 Inbox + dispatched notification (no duplicate on dedup, no secrets)
+        assert.equal(dispatched.length, 1);
+        assert.equal(dispatched[0]?.entityId, req1.approvalId);
+        assert.equal(
+            dispatched[0]?.title,
+            'AI approval request · Share redacted .env variable names (no values)',
+        );
+        assert.match(dispatched[0]?.body ?? '', /StayLuxe BE env \(env\)/);
+        assert.match(dispatched[0]?.body ?? '', /Note: Env/);
+        assert.match(dispatched[0]?.body ?? '', /Project: StayLuxe/);
+        assert.match(dispatched[0]?.body ?? '', /Reason: docs/);
+        assert.match(dispatched[0]?.body ?? '', /By Env Helper/);
+        assert.doesNotMatch(
+            `${dispatched[0]?.title}\n${dispatched[0]?.body}`,
+            /SUPER_SECRET|COMMENT_SECRET|RAW_UNKEYED|postgres:\/\/user:pass/,
+        );
+        const unread = notifications.list('unread', 10);
+        assert.equal(unread.length, 1);
+        assert.equal(isMcpApprovalNotification(unread[0]!), true);
+        assert.equal(
+            mutatedTopics.some((t) => t.includes('mcp')),
+            true,
+        );
+
+        // check_approval reports pending while unresolved
+        const checkPending = call({ action: 'check_approval', approvalId: req1.approvalId });
+        assert.equal(checkPending.status, 'approval_required');
+        assert.equal(checkPending.approvalId, req1.approvalId);
+
+        // After approval, notification is dismissed and only strict env variable names are returned
+        await gw.resolveApproval(req1.approvalId, 'approved');
+        assert.equal(gw.listPendingApprovals().length, 0);
+        assert.equal(notifications.list('unread', 10).length, 0);
         const approved = call({ action: 'request_reveal', secretBlockId: created.id });
         assert.equal(approved.status, 'approved_redacted_keys');
         assert.deepEqual(approved.keys, ['API_KEY', 'DB_URL']);
         assert.equal(approved.redactedEnvExample, 'API_KEY=\nDB_URL=');
+        const checkedApproved = call({ action: 'check_approval', approvalId: req1.approvalId });
+        assert.equal(checkedApproved.status, 'approved_redacted_keys');
+        assert.deepEqual(checkedApproved.keys, ['API_KEY', 'DB_URL']);
         const serialized = JSON.stringify(approved);
         assert.doesNotMatch(serialized, /SUPER_SECRET|COMMENT_SECRET|RAW_UNKEYED|postgres:\/\/user:pass/);
 
@@ -342,6 +458,62 @@ test('secrets_meta:request_reveal deduplicates approvals and returns only redact
         vault.lock();
         const locked = call({ action: 'request_reveal', secretBlockId: created.id });
         assert.equal(locked.status, 'vault_locked');
+
+        // Denied secret requests never allow access, never re-queue, and disappear from Inbox & pending list
+        await vault.unlockWithPassphrase('correct-horse-battery-staple-99');
+        const deniedBlock = secretBlocks.create({
+            noteId: note.id,
+            label: 'StayLuxe Prod Secret',
+            kind: 'env',
+            plaintext: 'PROD_KEY=super_secret_prod_value',
+        });
+        const denyReq = call({ action: 'request_reveal', secretBlockId: deniedBlock.id, reason: 'check' });
+        assert.equal(denyReq.status, 'approval_required');
+        assert.equal(notifications.list('unread', 10).length, 1);
+        await gw.resolveApproval(denyReq.approvalId, 'denied');
+        assert.equal(gw.listPendingApprovals().length, 0);
+        assert.equal(notifications.list('unread', 10).length, 0);
+        const retryDenied = call({ action: 'request_reveal', secretBlockId: deniedBlock.id });
+        assert.equal(retryDenied.status, 'denied');
+        const checkDenied = call({ action: 'check_approval', approvalId: denyReq.approvalId });
+        assert.equal(checkDenied.status, 'denied');
+        assert.equal(gw.listPendingApprovals().length, 0);
+
+        // Retrying a rejected request emits exactly 1 throttled blocked-retry notification pointing at that decision
+        const retryDeniedDup = call({ action: 'request_reveal', secretBlockId: deniedBlock.id });
+        assert.equal(retryDeniedDup.status, 'denied');
+        const blockedNotifs = notifications
+            .list('unread', 10)
+            .filter((item) => isMcpDeniedRetryNotification(item));
+        assert.equal(blockedNotifs.length, 1);
+        assert.equal(blockedNotifs[0]?.entityId, denyReq.approvalId);
+        assert.match(blockedNotifs[0]?.body ?? '', /Previously rejected/);
+
+        // Resolved history lists both approved and rejected requests per client and supports removal
+        const allResolved = gw.listResolvedApprovals({ clientId: client.id });
+        assert.equal(allResolved.length, 2);
+        assert.equal(gw.listResolvedApprovals({ clientId: client.id, status: 'approved' }).length, 1);
+        assert.equal(gw.listResolvedApprovals({ clientId: client.id, status: 'denied' }).length, 1);
+
+        // Removing a rejection allows the AI to submit a new pending request
+        gw.removeApproval(denyReq.approvalId);
+        const rereqAfterRemoveDeny = call({ action: 'request_reveal', secretBlockId: deniedBlock.id });
+        assert.equal(rereqAfterRemoveDeny.status, 'approval_required');
+        assert.notEqual(rereqAfterRemoveDeny.approvalId, denyReq.approvalId);
+        assert.throws(() => gw.removeApproval(rereqAfterRemoveDeny.approvalId), /pending/i);
+        await gw.resolveApproval(rereqAfterRemoveDeny.approvalId, 'denied');
+
+        // Removing an approval revokes access so future calls must ask for approval again
+        gw.removeApproval(req1.approvalId);
+        assert.throws(() => call({ action: 'check_approval', approvalId: req1.approvalId }));
+        const rereqAfterRevoke = call({ action: 'request_reveal', secretBlockId: created.id });
+        assert.equal(rereqAfterRevoke.status, 'approval_required');
+        assert.notEqual(rereqAfterRevoke.approvalId, req1.approvalId);
+
+        // clearResolvedApprovals removes only the requested status for that client
+        const cleared = gw.clearResolvedApprovals(client.id, 'denied');
+        assert.equal(cleared, 1);
+        assert.equal(gw.listResolvedApprovals({ clientId: client.id, status: 'denied' }).length, 0);
     } finally {
         db.close();
         rmSync(dir, { recursive: true, force: true });

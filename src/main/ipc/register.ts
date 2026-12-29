@@ -66,6 +66,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
         {
             documents,
             notifications,
+            onDispatchNotifications: dependencies.onDispatchNotifications,
             jobs,
             ollama,
             secretBlocks,

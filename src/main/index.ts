@@ -131,7 +131,11 @@ async function initialize(): Promise<void> {
         onRemindersChanged: () => reminderDelivery?.scheduleNext(),
         onDeliverDueReminders: () => reminderDelivery?.deliver() ?? Promise.resolve([]),
         onDispatchNotifications: (items) =>
-            dispatchDeliveredNotifications(items, windowManager.openMainWindow, () => isShuttingDown),
+            dispatchDeliveredNotifications(items, windowManager.openMainWindow, () => isShuttingDown, {
+                allowNative:
+                    database !== null &&
+                    readAppSettingJson<unknown>(database, 'notifications.webPush') !== false,
+            }),
         onWorkspaceMutated: broadcastWorkspaceMutation,
         runAutomaticBackupNow: async () => {
             if (!automaticBackups) {

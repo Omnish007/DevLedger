@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     AlarmClock,
     ArrowUpRight,
+    Ban,
     Bell,
     CheckCheck,
     FileText,
@@ -9,8 +10,14 @@ import {
     HardDrive,
     Info,
     ListChecks,
+    ShieldAlert,
     Users,
 } from 'lucide-react';
+import {
+    isMcpApprovalNotification,
+    isMcpDeniedRetryNotification,
+    parseMcpApprovalNotification,
+} from '@domain/mcp-approval-notification';
 import type { EntityType, NotificationRecord, WorkspaceNavigationTarget } from '@shared/contracts';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -55,6 +62,25 @@ function formatNotificationTime(value: string): string {
 }
 
 function getNotificationRowDetails(item: NotificationRecord) {
+    if (isMcpDeniedRetryNotification(item)) {
+        const parsed = parseMcpApprovalNotification(item);
+        const context = [parsed.client, parsed.target, parsed.project].filter(Boolean).join(' · ');
+        const subtitle = context
+            ? `Blocked retry · ${context} — previously rejected`
+            : 'Blocked retry · Previously rejected';
+        return { Icon: Ban, iconClass: 'text-danger', subject: parsed.action, subtitle };
+    }
+    if (isMcpApprovalNotification(item)) {
+        const parsed = parseMcpApprovalNotification(item);
+        const context = [parsed.client, parsed.target, parsed.project].filter(Boolean).join(' · ');
+        const subtitle = parsed.reason
+            ? context
+                ? `${context} — ${parsed.reason}`
+                : parsed.reason
+            : context || 'AI approval request';
+        return { Icon: ShieldAlert, iconClass: 'text-warning', subject: parsed.action, subtitle };
+    }
+
     let subject = item.title;
     if (item.kind === 'reminder' && subject.startsWith('Reminder · ')) {
         subject = subject.slice('Reminder · '.length);
@@ -126,10 +152,13 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
     useEffect(() => {
         void loadInbox();
         // Events push updates while closed; keep only a slow fallback poll when hidden.
-        const timer = window.setInterval(() => {
-            if (document.hidden) return;
-            void loadInbox();
-        }, open ? 15_000 : 60_000);
+        const timer = window.setInterval(
+            () => {
+                if (document.hidden) return;
+                void loadInbox();
+            },
+            open ? 15_000 : 60_000,
+        );
         const onUpdated = () => {
             void loadInbox();
         };
@@ -230,13 +259,33 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                         </p>
                     )}
                     {items.map((item) => {
-                        const canJump = Boolean(item.entityId && navigableEntities.has(item.entityType));
+                        const isApproval = isMcpApprovalNotification(item);
+                        const isDeniedRetry = isMcpDeniedRetryNotification(item);
+                        const canJump =
+                            isApproval ||
+                            isDeniedRetry ||
+                            Boolean(item.entityId && navigableEntities.has(item.entityType));
+                        const jumpTarget: WorkspaceNavigationTarget | null =
+                            isApproval || isDeniedRetry
+                                ? {
+                                      view: 'settings',
+                                      settingsSection: 'mcp',
+                                      ...(item.entityId ? { recordId: item.entityId } : {}),
+                                  }
+                                : item.entityId && navigableEntities.has(item.entityType)
+                                  ? targetFromRecord(item.entityType as EntityType, item.entityId)
+                                  : null;
+                        const jumpLabel = isDeniedRetry
+                            ? 'Open decision'
+                            : isApproval
+                              ? 'Review'
+                              : `Open ${item.entityType}`;
                         const isUnread = item.status === 'unread';
                         const { Icon, iconClass, subject, subtitle } = getNotificationRowDetails(item);
                         const deliveredLabel = formatNotificationTime(item.deliveredAt);
 
                         const openTarget = () => {
-                            if (!canJump) return;
+                            if (!jumpTarget) return;
                             setOpen(false);
                             if (isUnread) {
                                 void window.devLedger.notifications
@@ -244,7 +293,7 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                                     .then(loadInbox)
                                     .catch(() => undefined);
                             }
-                            onNavigateTarget(targetFromRecord(item.entityType as EntityType, item.entityId!));
+                            onNavigateTarget(jumpTarget);
                         };
 
                         return (
@@ -327,7 +376,7 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
                                                     className="h-7 gap-1 px-2.5 text-xs"
                                                     onClick={openTarget}
                                                 >
-                                                    Open {item.entityType}
+                                                    {jumpLabel}
                                                     <ArrowUpRight className="size-3" />
                                                 </Button>
                                             )}

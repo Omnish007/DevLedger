@@ -66,6 +66,7 @@ export interface WorkspaceNavigationTarget {
     projectId?: string | null;
     tag?: string;
     action?: 'new-task' | 'new-note' | undefined;
+    settingsSection?: 'general' | 'templates' | 'vault' | 'backups' | 'mcp' | 'ai' | 'system' | undefined;
 }
 
 export interface BulkFailureItem {

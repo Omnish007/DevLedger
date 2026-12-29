@@ -11,17 +11,8 @@ import type {
 import { escapeLikeQuery } from '../../domain/pagination.ts';
 import { buildProjectContextPack } from '../services/context-pack.ts';
 import { listTrashPage, restoreFromTrash } from '../services/workspace/trash.ts';
+import { computeApprovalFingerprint, ENQUEUEABLE_JOBS, SAFE_UI_SETTING_KEYS } from './approvals.ts';
 import type { McpRuntimeDeps } from './tools.ts';
-
-const SAFE_UI_SETTING_KEYS = new Set(['theme', 'notifications.inApp', 'notifications.webPush']);
-const ENQUEUEABLE_JOBS = new Set([
-    'search.rebuild',
-    'storage.audit',
-    'maintenance.optimize',
-    'semantic.index',
-    'semantic.sync',
-    'ai.summarize',
-]);
 
 export const OPS_READ_ACTIONS = new Set([
     'list_blockers',
@@ -713,11 +704,36 @@ export function executeTrashTool(
     if (action === 'request_purge') {
         const entityType = h.asStr(args['entityType']) as EntityType;
         const entityId = h.asStr(args['entityId']) ?? '';
+        const fingerprint = computeApprovalFingerprint('trash:purge', { entityType, entityId });
+        const existing = deps.policy.findApprovalByFingerprint(client.id, 'trash:purge', fingerprint);
+        if (existing?.status === 'pending') {
+            return {
+                status: 'approval_required',
+                approvalId: existing.id,
+                deduplicated: true,
+                message: 'Permanent deletion approval is already pending in DevLedger → Settings → MCP.',
+            };
+        }
+        if (existing?.status === 'denied') {
+            deps.policy.notifyDeniedRetry(existing.id);
+            return {
+                status: 'denied',
+                approvalId: existing.id,
+                message: 'This permanent deletion request was denied by the user and will not execute.',
+            };
+        }
+        if (existing?.status === 'approved') {
+            return {
+                status: 'already_approved_and_executed',
+                approvalId: existing.id,
+                message: 'This permanent deletion request was already approved and executed.',
+            };
+        }
         const approval = deps.policy.createApprovalRequest(
             client.id,
             'trash:purge',
             `Permanently purge ${entityType} ${entityId} from Trash`,
-            { entityType, entityId },
+            { entityType, entityId, fingerprint },
         );
         return {
             status: 'approval_required',
@@ -726,11 +742,36 @@ export function executeTrashTool(
         };
     }
     if (action === 'request_empty') {
+        const fingerprint = computeApprovalFingerprint('trash:empty', {});
+        const existing = deps.policy.findApprovalByFingerprint(client.id, 'trash:empty', fingerprint);
+        if (existing?.status === 'pending') {
+            return {
+                status: 'approval_required',
+                approvalId: existing.id,
+                deduplicated: true,
+                message: 'Empty Trash approval is already pending in DevLedger → Settings → MCP.',
+            };
+        }
+        if (existing?.status === 'denied') {
+            deps.policy.notifyDeniedRetry(existing.id);
+            return {
+                status: 'denied',
+                approvalId: existing.id,
+                message: 'Emptying Trash was denied by the user and will not execute.',
+            };
+        }
+        if (existing?.status === 'approved') {
+            return {
+                status: 'already_approved_and_executed',
+                approvalId: existing.id,
+                message: 'Emptying Trash was already approved and executed.',
+            };
+        }
         const approval = deps.policy.createApprovalRequest(
             client.id,
             'trash:empty',
             'Permanently empty all items in Trash',
-            {},
+            { fingerprint },
         );
         return {
             status: 'approval_required',

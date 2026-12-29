@@ -123,6 +123,10 @@ const api: DevLedgerApi = {
         updateClient: (id, patch) => invoke('mcp:updateClient', [id, patch]),
         revokeClient: (id) => invoke('mcp:revokeClient', id),
         listApprovals: () => invoke('mcp:listApprovals'),
+        listResolvedApprovals: (options) => invoke('mcp:listResolvedApprovals', options),
+        removeApproval: (id) => invoke('mcp:removeApproval', id),
+        clearResolvedApprovals: (clientId, status) =>
+            invoke('mcp:clearResolvedApprovals', { clientId, status }),
         resolveApproval: (id, decision) => invoke('mcp:resolveApproval', [id, decision]),
         buildContextPack: (projectId, format) => invoke('contextPack:build', [projectId, format]),
         autoCapture: (input) => invoke('autoCapture:run', input),

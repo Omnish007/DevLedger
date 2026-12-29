@@ -14,6 +14,7 @@ import type {
 } from '../../shared/contracts.js';
 import { readAppSettingJson, writeAppSetting } from '../services/app-settings-store.ts';
 import { nowIso } from '../services/workspace/base.ts';
+import { computeApprovalFingerprint, describeApproval } from './approvals.ts';
 
 export const PRESET_SCOPES: Record<Exclude<McpPermissionPreset, 'custom'>, McpScope[]> = {
     read_only: ['devledger:read'],
@@ -58,12 +59,20 @@ function mapClient(row: Record<string, unknown>): McpClientRecord {
 
 export class McpPolicyService {
     private readonly db: Database.Database;
+    private readonly onApprovalCreated?: ((approval: McpPendingApprovalRecord) => void) | undefined;
+    private readonly onDeniedRetry?: ((approval: McpPendingApprovalRecord) => void) | undefined;
     private readonly writeBuckets = new Map<string, number[]>();
     private readonly selectClientByHashStmt: Database.Statement<[string]>;
     private readonly touchClientUsedStmt: Database.Statement<[string, string]>;
 
-    constructor(db: Database.Database) {
+    constructor(
+        db: Database.Database,
+        onApprovalCreated?: (approval: McpPendingApprovalRecord) => void,
+        onDeniedRetry?: (approval: McpPendingApprovalRecord) => void,
+    ) {
         this.db = db;
+        this.onApprovalCreated = onApprovalCreated;
+        this.onDeniedRetry = onDeniedRetry;
         this.selectClientByHashStmt = db.prepare(
             'SELECT * FROM mcp_clients WHERE token_hash = ? AND enabled = 1',
         );
@@ -83,6 +92,12 @@ export class McpPolicyService {
             Record<string, unknown>
         >;
         return rows.map(mapClient);
+    }
+
+    getClientById(id: string): McpClientRecord | null {
+        const row = this.db.prepare('SELECT * FROM mcp_clients WHERE id = ?').get(id) as
+            Record<string, unknown> | undefined;
+        return row ? mapClient(row) : null;
     }
 
     createClient(input: McpClientCreateInput): McpClientCreateResult {
@@ -268,150 +283,143 @@ export class McpPolicyService {
     ): McpPendingApprovalRecord {
         const id = randomUUID();
         const now = nowIso();
+        const withFingerprint: Record<string, unknown> = {
+            ...payload,
+            fingerprint:
+                typeof payload['fingerprint'] === 'string' && payload['fingerprint']
+                    ? payload['fingerprint']
+                    : computeApprovalFingerprint(toolName, payload),
+        };
         this.db
             .prepare(
                 `INSERT INTO mcp_pending_approvals (id, client_id, tool_name, action_summary, payload_json, status, created_at)
                  VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
             )
-            .run(id, clientId, toolName, actionSummary, JSON.stringify(payload), now);
-        const clientRow = this.db.prepare('SELECT name FROM mcp_clients WHERE id = ?').get(clientId) as
-            { name: string } | undefined;
-        return {
-            id,
-            clientId,
-            clientName: clientRow?.name ?? 'MCP client',
-            toolName,
-            actionSummary,
-            payloadPreview: JSON.stringify(payload).slice(0, 400),
-            status: 'pending',
-            createdAt: now,
-            resolvedAt: null,
-        };
+            .run(id, clientId, toolName, actionSummary, JSON.stringify(withFingerprint), now);
+        const row = this.db
+            .prepare(
+                `SELECT a.*, c.name AS client_name FROM mcp_pending_approvals a
+                 LEFT JOIN mcp_clients c ON c.id = a.client_id WHERE a.id = ?`,
+            )
+            .get(id) as Record<string, unknown>;
+        const record = this.mapApprovalRow(row);
+        this.onApprovalCreated?.(record);
+        return record;
     }
 
-    findActiveApprovalForSecret(
+    private parsePayload(raw: unknown): Record<string, unknown> {
+        try {
+            const parsed = JSON.parse(String(raw ?? '{}')) as unknown;
+            return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+        } catch {
+            return {};
+        }
+    }
+
+    private rowFingerprint(toolName: string, payload: Record<string, unknown>): string {
+        return typeof payload['fingerprint'] === 'string' && payload['fingerprint']
+            ? payload['fingerprint']
+            : computeApprovalFingerprint(toolName, payload);
+    }
+
+    findApprovalByFingerprint(
         clientId: string,
-        secretBlockId: string,
-    ): { id: string; status: 'pending' | 'approved' } | null {
+        toolName: string,
+        fingerprint: string,
+    ): { id: string; status: 'pending' | 'approved' | 'denied' } | null {
         const rows = this.db
             .prepare(
                 `SELECT id, status, payload_json FROM mcp_pending_approvals
-                 WHERE client_id = ? AND tool_name = 'secrets_meta:request_reveal'
-                   AND status IN ('pending', 'approved')
-                 ORDER BY created_at DESC LIMIT 50`,
+                 WHERE client_id = ? AND tool_name = ?
+                   AND status IN ('pending', 'approved', 'denied')
+                 ORDER BY created_at DESC LIMIT 100`,
             )
-            .all(clientId) as Array<{ id: string; status: 'pending' | 'approved'; payload_json: string }>;
+            .all(clientId, toolName) as Array<{
+            id: string;
+            status: 'pending' | 'approved' | 'denied';
+            payload_json: string;
+        }>;
         for (const row of rows) {
-            try {
-                const payload = JSON.parse(row.payload_json) as { secretBlockId?: unknown };
-                if (payload.secretBlockId === secretBlockId) {
-                    return { id: row.id, status: row.status };
-                }
-            } catch {
-                /* Skip malformed approval payload. */
+            const payload = this.parsePayload(row.payload_json);
+            if (this.rowFingerprint(toolName, payload) === fingerprint) {
+                return { id: row.id, status: row.status };
             }
         }
         return null;
+    }
+
+    getApprovalById(
+        clientId: string,
+        approvalId: string,
+    ): {
+        id: string;
+        toolName: string;
+        status: McpPendingApprovalRecord['status'];
+        payload: Record<string, unknown>;
+    } | null {
+        const row = this.db
+            .prepare(
+                `SELECT id, tool_name, status, payload_json FROM mcp_pending_approvals
+                 WHERE id = ? AND client_id = ?`,
+            )
+            .get(approvalId, clientId) as
+            | {
+                  id: string;
+                  tool_name: string;
+                  status: McpPendingApprovalRecord['status'];
+                  payload_json: string;
+              }
+            | undefined;
+        if (!row) return null;
+        return {
+            id: row.id,
+            toolName: row.tool_name,
+            status: row.status,
+            payload: this.parsePayload(row.payload_json),
+        };
+    }
+
+    private findDuplicatePendingIds(
+        clientId: string,
+        toolName: string,
+        fingerprint: string,
+        excludeId: string,
+    ): string[] {
+        const rows = this.db
+            .prepare(
+                `SELECT id, payload_json FROM mcp_pending_approvals
+                 WHERE client_id = ? AND tool_name = ? AND status = 'pending' AND id != ?`,
+            )
+            .all(clientId, toolName, excludeId) as Array<{ id: string; payload_json: string }>;
+        return rows
+            .filter(
+                (row) => this.rowFingerprint(toolName, this.parsePayload(row.payload_json)) === fingerprint,
+            )
+            .map((row) => row.id);
+    }
+
+    private dismissApprovalNotifications(ids: string[], timestamp = nowIso()): void {
+        if (!ids.length) return;
+        const placeholders = ids.map(() => '?').join(',');
+        try {
+            this.db
+                .prepare(
+                    `UPDATE notifications SET status = 'dismissed', dismissed_at = ?
+                     WHERE entity_type = 'system' AND kind = 'system'
+                       AND entity_id IN (${placeholders}) AND status != 'dismissed'`,
+                )
+                .run(timestamp, ...ids);
+        } catch {
+            /* Ignore if notifications table is unavailable in minimal unit test DBs. */
+        }
     }
 
     private mapApprovalRow(row: Record<string, unknown>): McpPendingApprovalRecord {
         const toolName = String(row['tool_name']);
         const actionSummary = String(row['action_summary']);
         const rawPayload = String(row['payload_json'] ?? '{}');
-        let payload: Record<string, unknown> = {};
-        try {
-            payload = JSON.parse(rawPayload) as Record<string, unknown>;
-        } catch {
-            payload = {};
-        }
-
-        let actionLabel: string | undefined;
-        let targetLabel: string | undefined;
-        let noteTitle: string | undefined;
-        let projectName: string | undefined;
-        let reason: string | undefined =
-            typeof payload['reason'] === 'string' && payload['reason'].trim()
-                ? payload['reason'].trim()
-                : undefined;
-
-        if (toolName === 'secrets_meta:request_reveal') {
-            const secretId = typeof payload['secretBlockId'] === 'string' ? payload['secretBlockId'] : '';
-            if (!reason) {
-                const colonIdx = actionSummary.indexOf('): ');
-                const fallbackIdx = colonIdx === -1 ? actionSummary.indexOf(': ') : colonIdx + 1;
-                if (fallbackIdx !== -1) {
-                    const extracted = actionSummary.slice(fallbackIdx + 2).trim();
-                    if (extracted && extracted !== 'requested by LLM') reason = extracted;
-                }
-            }
-            const meta = secretId
-                ? (this.db
-                      .prepare(
-                          `SELECT s.label, s.kind, n.title AS note_title, n.locked AS note_locked, p.name AS project_name
-                           FROM note_secret_blocks s
-                           JOIN notes n ON n.id = s.note_id
-                           LEFT JOIN projects p ON p.id = n.project_id
-                           WHERE s.id = ?`,
-                      )
-                      .get(secretId) as
-                      | {
-                            label: string;
-                            kind: string;
-                            note_title: string;
-                            note_locked: number;
-                            project_name: string | null;
-                        }
-                      | undefined)
-                : undefined;
-            if (meta) {
-                actionLabel =
-                    meta.kind === 'env'
-                        ? 'Share redacted .env variable names (no values)'
-                        : 'Secret block access request';
-                targetLabel = `${meta.label} (${meta.kind})`;
-                noteTitle = meta.note_locked ? 'Locked note' : meta.note_title || 'Untitled note';
-                projectName = meta.project_name ?? undefined;
-            } else {
-                actionLabel = 'Share redacted .env variable names (no values)';
-                if (secretId) targetLabel = `Secret block ${secretId.slice(0, 8)}…`;
-            }
-        } else if (toolName === 'trash:purge') {
-            actionLabel = 'Permanently delete from Trash';
-            const entityType = typeof payload['entityType'] === 'string' ? payload['entityType'] : '';
-            const entityId = typeof payload['entityId'] === 'string' ? payload['entityId'] : '';
-            if (entityType && entityId) {
-                const tableMap: Record<
-                    string,
-                    { table: string; col: string; hasProject: boolean; hasLocked: boolean }
-                > = {
-                    note: { table: 'notes', col: 'title', hasProject: true, hasLocked: true },
-                    task: { table: 'tasks', col: 'title', hasProject: true, hasLocked: false },
-                    document: { table: 'documents', col: 'title', hasProject: true, hasLocked: false },
-                    project: { table: 'projects', col: 'name', hasProject: false, hasLocked: false },
-                    contact: { table: 'contacts', col: 'name', hasProject: false, hasLocked: false },
-                };
-                const spec = tableMap[entityType];
-                if (spec) {
-                    const select = spec.hasProject
-                        ? `SELECT e.${spec.col} AS label, ${spec.hasLocked ? 'e.locked' : '0'} AS locked, p.name AS project_name
-                           FROM ${spec.table} e LEFT JOIN projects p ON p.id = e.project_id WHERE e.id = ?`
-                        : `SELECT ${spec.col} AS label, 0 AS locked, NULL AS project_name FROM ${spec.table} WHERE id = ?`;
-                    const rec = this.db.prepare(select).get(entityId) as
-                        { label: string; locked: number; project_name: string | null } | undefined;
-                    if (rec) {
-                        const title = rec.locked ? 'Locked note' : rec.label || `Untitled ${entityType}`;
-                        targetLabel = `${entityType}: ${title}`;
-                        if (entityType === 'note') noteTitle = title;
-                        projectName = rec.project_name ?? undefined;
-                    } else {
-                        targetLabel = `${entityType} (${entityId.slice(0, 8)}…)`;
-                    }
-                }
-            }
-        } else if (toolName === 'trash:empty') {
-            actionLabel = 'Permanently empty Trash';
-            targetLabel = 'All trashed items';
-        }
+        const payload = this.parsePayload(rawPayload);
+        const meta = describeApproval(this.db, toolName, actionSummary, payload);
 
         return {
             id: String(row['id']),
@@ -419,11 +427,15 @@ export class McpPolicyService {
             clientName: String(row['client_name'] ?? 'MCP client'),
             toolName,
             actionSummary,
-            actionLabel,
-            targetLabel,
-            noteTitle,
-            projectName,
-            reason,
+            actionLabel: meta.actionLabel,
+            targetLabel: meta.targetLabel,
+            noteTitle: meta.noteTitle,
+            projectName: meta.projectName,
+            targetEntityType: meta.targetEntityType,
+            targetEntityId: meta.targetEntityId,
+            noteId: meta.noteId,
+            projectId: meta.projectId,
+            reason: meta.reason,
             payloadPreview: rawPayload.slice(0, 400),
             status: row['status'] as McpPendingApprovalRecord['status'],
             createdAt: String(row['created_at']),
@@ -442,13 +454,88 @@ export class McpPolicyService {
         return rows.map((row) => this.mapApprovalRow(row));
     }
 
-    resolveApproval(id: string, decision: 'approved' | 'denied'): McpPendingApprovalRecord {
+    listResolvedApprovals(options?: {
+        clientId?: string | undefined;
+        status?: 'approved' | 'denied' | undefined;
+        limit?: number | undefined;
+    }): McpPendingApprovalRecord[] {
+        const clauses: string[] = [];
+        const params: Array<string | number> = [];
+        if (options?.status === 'approved' || options?.status === 'denied') {
+            clauses.push('a.status = ?');
+            params.push(options.status);
+        } else {
+            clauses.push("a.status IN ('approved', 'denied')");
+        }
+        if (options?.clientId) {
+            clauses.push('a.client_id = ?');
+            params.push(options.clientId);
+        }
+        const limit = Math.max(1, Math.min(200, Math.trunc(options?.limit ?? 100)));
+        params.push(limit);
+        const rows = this.db
+            .prepare(
+                `SELECT a.*, c.name AS client_name FROM mcp_pending_approvals a
+                 LEFT JOIN mcp_clients c ON c.id = a.client_id
+                 WHERE ${clauses.join(' AND ')}
+                 ORDER BY COALESCE(a.resolved_at, a.created_at) DESC LIMIT ?`,
+            )
+            .all(...params) as Array<Record<string, unknown>>;
+        return rows.map((row) => this.mapApprovalRow(row));
+    }
+
+    removeApproval(id: string): void {
+        const result = this.db
+            .prepare(
+                `DELETE FROM mcp_pending_approvals
+                 WHERE id = ? AND status IN ('approved', 'denied', 'expired')`,
+            )
+            .run(id);
+        if (result.changes === 0) {
+            throw new Error(
+                'Resolved approval record not found (pending requests must be approved or denied first).',
+            );
+        }
+        this.dismissApprovalNotifications([id]);
+    }
+
+    notifyDeniedRetry(approvalId: string): void {
+        if (!this.onDeniedRetry) return;
+        const row = this.db
+            .prepare(
+                `SELECT a.*, c.name AS client_name FROM mcp_pending_approvals a
+                 LEFT JOIN mcp_clients c ON c.id = a.client_id WHERE a.id = ? AND a.status = 'denied'`,
+            )
+            .get(approvalId) as Record<string, unknown> | undefined;
+        if (!row) return;
+        this.onDeniedRetry(this.mapApprovalRow(row));
+    }
+
+    clearResolvedApprovals(clientId: string, status?: 'approved' | 'denied'): number {
+        if (status === 'approved' || status === 'denied') {
+            return this.db
+                .prepare('DELETE FROM mcp_pending_approvals WHERE client_id = ? AND status = ?')
+                .run(clientId, status).changes;
+        }
+        return this.db
+            .prepare(
+                "DELETE FROM mcp_pending_approvals WHERE client_id = ? AND status IN ('approved', 'denied', 'expired')",
+            )
+            .run(clientId).changes;
+    }
+
+    claimApproval(id: string): {
+        record: McpPendingApprovalRecord;
+        payload: Record<string, unknown>;
+        fingerprint: string;
+    } {
         const now = nowIso();
         const result = this.db
             .prepare(
-                `UPDATE mcp_pending_approvals SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'`,
+                `UPDATE mcp_pending_approvals SET status = 'approved', resolved_at = ?
+                 WHERE id = ? AND status = 'pending'`,
             )
-            .run(decision, now, id);
+            .run(now, id);
         if (result.changes === 0) throw new Error('Pending approval not found or already resolved.');
         const row = this.db
             .prepare(
@@ -456,6 +543,77 @@ export class McpPolicyService {
                  LEFT JOIN mcp_clients c ON c.id = a.client_id WHERE a.id = ?`,
             )
             .get(id) as Record<string, unknown>;
-        return this.mapApprovalRow(row);
+        const payload = this.parsePayload(row['payload_json']);
+        const fingerprint = this.rowFingerprint(String(row['tool_name']), payload);
+        return { record: this.mapApprovalRow(row), payload, fingerprint };
+    }
+
+    revertApproval(id: string): void {
+        this.db
+            .prepare(
+                `UPDATE mcp_pending_approvals SET status = 'pending', resolved_at = NULL
+                 WHERE id = ? AND status = 'approved'`,
+            )
+            .run(id);
+    }
+
+    finalizeApprovedApproval(id: string, clientId: string, toolName: string, fingerprint: string): void {
+        const now = nowIso();
+        const duplicateIds = this.findDuplicatePendingIds(clientId, toolName, fingerprint, id);
+        if (duplicateIds.length) {
+            const placeholders = duplicateIds.map(() => '?').join(',');
+            this.db
+                .prepare(
+                    `UPDATE mcp_pending_approvals SET status = 'expired', resolved_at = ?
+                     WHERE id IN (${placeholders}) AND status = 'pending'`,
+                )
+                .run(now, ...duplicateIds);
+        }
+        this.dismissApprovalNotifications([id, ...duplicateIds], now);
+    }
+
+    denyApproval(id: string): McpPendingApprovalRecord {
+        const now = nowIso();
+        const existing = this.db
+            .prepare(
+                `SELECT a.*, c.name AS client_name FROM mcp_pending_approvals a
+                 LEFT JOIN mcp_clients c ON c.id = a.client_id WHERE a.id = ?`,
+            )
+            .get(id) as Record<string, unknown> | undefined;
+        if (!existing || existing['status'] !== 'pending') {
+            throw new Error('Pending approval not found or already resolved.');
+        }
+        const toolName = String(existing['tool_name']);
+        const clientId = String(existing['client_id']);
+        const fingerprint = this.rowFingerprint(toolName, this.parsePayload(existing['payload_json']));
+        const duplicateIds = this.findDuplicatePendingIds(clientId, toolName, fingerprint, id);
+        const allIds = [id, ...duplicateIds];
+        const placeholders = allIds.map(() => '?').join(',');
+        this.db
+            .prepare(
+                `UPDATE mcp_pending_approvals SET status = 'denied', resolved_at = ?
+                 WHERE id IN (${placeholders}) AND status = 'pending'`,
+            )
+            .run(now, ...allIds);
+        this.dismissApprovalNotifications(allIds, now);
+        const updated = this.db
+            .prepare(
+                `SELECT a.*, c.name AS client_name FROM mcp_pending_approvals a
+                 LEFT JOIN mcp_clients c ON c.id = a.client_id WHERE a.id = ?`,
+            )
+            .get(id) as Record<string, unknown>;
+        return this.mapApprovalRow(updated);
+    }
+
+    resolveApproval(id: string, decision: 'approved' | 'denied'): McpPendingApprovalRecord {
+        if (decision === 'denied') return this.denyApproval(id);
+        const claimed = this.claimApproval(id);
+        this.finalizeApprovedApproval(
+            id,
+            claimed.record.clientId,
+            claimed.record.toolName,
+            claimed.fingerprint,
+        );
+        return claimed.record;
     }
 }

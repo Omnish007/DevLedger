@@ -32,6 +32,15 @@ import {
 } from '../services/workspace/note-folders.ts';
 import type { McpPolicyService } from './policy.ts';
 import {
+    APPROVAL_GATED_ACTIONS,
+    computeApprovalFingerprint,
+    ENQUEUEABLE_JOBS,
+    getApprovalActionKey,
+    getApprovalRequiredScope,
+    SAFE_UI_SETTING_KEYS,
+    sanitizeArgsForApproval,
+} from './approvals.ts';
+import {
     CONTACTS_DOCS_READ_ACTIONS,
     OPS_READ_ACTIONS,
     TASKS_READ_ACTIONS,
@@ -110,6 +119,7 @@ export function executeMcpTool(
     toolName: string,
     args: Record<string, unknown>,
     requestId: string,
+    bypassApprovalGate = false,
 ): unknown {
     const actor: ActorContext = { type: 'mcp', client: client.name, requestId };
     const scopeOpts = {
@@ -127,13 +137,13 @@ export function executeMcpTool(
         (toolName === 'contacts_docs' && !CONTACTS_DOCS_READ_ACTIONS.has(String(args['action']))) ||
         (toolName === 'trash' && args['action'] !== 'list');
 
-    if (idempotencyKey && isMutating) {
+    if (idempotencyKey && isMutating && !bypassApprovalGate) {
         const cached = deps.policy.getIdempotentResponse(client.id, idempotencyKey);
         if (cached !== undefined) return cached;
     }
 
     const withIdempotency = (result: unknown, topics?: WorkspaceMutationTopic[]): unknown => {
-        if (idempotencyKey && isMutating) {
+        if (idempotencyKey && isMutating && !bypassApprovalGate) {
             deps.policy.storeIdempotentResponse(client.id, idempotencyKey, result);
         }
         if (topics?.length) deps.onMutated?.(topics);
@@ -142,11 +152,11 @@ export function executeMcpTool(
 
     const guardWrite = (projectId?: string | null) => {
         deps.policy.assertAllowed(client, 'devledger:write', projectId);
-        deps.policy.assertWriteRateLimit(client.id);
+        if (!bypassApprovalGate) deps.policy.assertWriteRateLimit(client.id);
     };
     const guardDelete = (projectId?: string | null) => {
         deps.policy.assertAllowed(client, 'devledger:delete', projectId);
-        deps.policy.assertWriteRateLimit(client.id);
+        if (!bypassApprovalGate) deps.policy.assertWriteRateLimit(client.id);
     };
     const helpers: McpToolHelpers = {
         asStr,
@@ -157,6 +167,109 @@ export function executeMcpTool(
         guardDelete,
         withIdempotency,
     };
+
+    const toolKey = getApprovalActionKey(toolName, args);
+    if (!bypassApprovalGate && APPROVAL_GATED_ACTIONS.has(toolKey)) {
+        const requiredScope = getApprovalRequiredScope(toolKey, args);
+        deps.policy.assertAllowed(client, requiredScope);
+        deps.policy.assertWriteRateLimit(client.id);
+
+        const sanitizedArgs = sanitizeArgsForApproval(args);
+        const approvalPayload = {
+            toolName,
+            args: sanitizedArgs,
+            reason: asStr(args['reason']) ?? null,
+        };
+        const fingerprint = computeApprovalFingerprint(toolKey, approvalPayload);
+        const existing = deps.policy.findApprovalByFingerprint(client.id, toolKey, fingerprint);
+        if (existing?.status === 'pending') {
+            return {
+                status: 'approval_required',
+                approvalId: existing.id,
+                deduplicated: true,
+                message:
+                    'Approval is already pending in DevLedger → Settings → MCP. Wait for the user to approve or deny it there.',
+            };
+        }
+        if (existing?.status === 'denied') {
+            deps.policy.notifyDeniedRetry(existing.id);
+            return {
+                status: 'denied',
+                approvalId: existing.id,
+                message:
+                    'This request was denied by the user in DevLedger → Settings → MCP and will not execute.',
+            };
+        }
+        if (existing?.status === 'approved') {
+            return {
+                status: 'already_approved_and_executed',
+                approvalId: existing.id,
+                message: 'This exact request was already approved and executed in DevLedger.',
+            };
+        }
+
+        let projectId: string | null = null;
+        if (toolKey === 'projects:trash' || toolKey === 'projects:archive') {
+            projectId = asStr(args['id']) ?? null;
+        } else if (toolKey === 'folders:delete') {
+            projectId = asStr(args['projectId']) ?? null;
+        } else if (toolKey === 'notes_write:trash' || toolKey === 'notes_write:restore_version') {
+            const note = deps.workspace.getNoteById(asStr(args['id']) ?? '');
+            if (note.locked) throw new Error('Note is Vault-locked and cannot be modified via MCP.');
+            projectId = note.projectId;
+        } else if (toolKey === 'tasks:trash') {
+            const task = deps.workspace.getTaskById(asStr(args['id']) ?? asStr(args['taskId']) ?? '');
+            if (!task) throw new Error('Task not found.');
+            projectId = task.projectId;
+        }
+        if (projectId) deps.policy.assertAllowed(client, requiredScope, projectId);
+
+        if (toolKey === 'ops:set_ui_setting') {
+            const key = asStr(args['settingKey']) ?? '';
+            if (!SAFE_UI_SETTING_KEYS.has(key)) {
+                throw new Error(
+                    `Setting “${key}” cannot be modified via MCP. Allowed UI keys: ${[...SAFE_UI_SETTING_KEYS].join(', ')}.`,
+                );
+            }
+            const value = args['settingValue'];
+            if (key === 'theme' && value !== 'light' && value !== 'dark' && value !== 'system') {
+                throw new Error('theme must be light, dark, or system.');
+            }
+            if (
+                (key === 'notifications.inApp' || key === 'notifications.webPush') &&
+                typeof value !== 'boolean'
+            ) {
+                throw new Error(`${key} must be a boolean.`);
+            }
+        }
+        if (toolKey === 'ops:enqueue_job') {
+            const jobKind = asStr(args['jobKind']) ?? '';
+            if (!ENQUEUEABLE_JOBS.has(jobKind)) {
+                throw new Error(`Unsupported jobKind: ${jobKind}`);
+            }
+        }
+        if (
+            toolKey === 'notes_write:bulk' ||
+            toolKey === 'tasks:bulk' ||
+            toolKey === 'contacts_docs:bulk_docs'
+        ) {
+            const bulk = args['bulkAction'] as { type?: unknown } | undefined;
+            if (!bulk || typeof bulk !== 'object' || typeof bulk.type !== 'string') {
+                throw new Error('bulkAction object with type is required.');
+            }
+        }
+
+        const approval = deps.policy.createApprovalRequest(client.id, toolKey, `Execute ${toolKey}`, {
+            ...approvalPayload,
+            fingerprint,
+        });
+        return {
+            status: 'approval_required',
+            approvalId: approval.id,
+            message:
+                'This action requires human approval in DevLedger → Settings → MCP. It executes automatically once approved.',
+        };
+    }
 
     switch (toolName) {
         case 'workspace_pulse': {
@@ -535,7 +648,8 @@ export function executeMcpTool(
             if (client.secretMode === 'none') {
                 throw new Error('Vault secret metadata access is disabled for this MCP client.');
             }
-            if (String(args['action']) === 'list_meta') {
+            const secretAction = String(args['action']);
+            if (secretAction === 'list_meta') {
                 const pid = asStr(args['projectId']) ?? null;
                 return deps.db
                     .prepare(
@@ -547,6 +661,92 @@ export function executeMcpTool(
                     )
                     .all(pid, pid);
             }
+
+            const redeemSecret = (approvalId: string, secretBlockId: string) => {
+                const meta = deps.db
+                    .prepare(
+                        `SELECT s.id, s.label, s.kind, n.project_id, n.locked
+                         FROM note_secret_blocks s JOIN notes n ON n.id = s.note_id
+                         WHERE s.id = ? AND s.deleted_at IS NULL AND n.deleted_at IS NULL`,
+                    )
+                    .get(secretBlockId) as
+                    | { id: string; label: string; kind: string; project_id: string | null; locked: number }
+                    | undefined;
+                if (!meta) throw new Error('Secret block not found.');
+                if (meta.locked) throw new Error('Secret block belongs to a Vault-locked note.');
+                deps.policy.assertAllowed(client, 'devledger:read', meta.project_id);
+                if (!deps.secretBlocks) {
+                    throw new Error('Secret block service is unavailable.');
+                }
+                let plaintext = '';
+                try {
+                    const revealed = deps.secretBlocks.reveal(secretBlockId);
+                    plaintext = revealed.plaintext;
+                } catch (err) {
+                    const msg = err instanceof Error ? err.message : '';
+                    if (/locked|unlock/i.test(msg)) {
+                        return {
+                            status: 'vault_locked',
+                            approvalId,
+                            message:
+                                'Approved, but the DevLedger Vault is locked. Unlock Vault locally and retry to read redacted variable names only.',
+                        };
+                    }
+                    throw new Error('Could not read secret block metadata.');
+                }
+                const keys = meta.kind === 'env' ? extractStrictEnvKeys(plaintext) : [];
+                return {
+                    status: 'approved_redacted_keys',
+                    approvalId,
+                    secretBlockId,
+                    label: meta.label,
+                    kind: meta.kind,
+                    keys,
+                    redactedEnvExample: keys.map((k) => `${k}=`).join('\n'),
+                    note:
+                        meta.kind === 'env'
+                            ? 'Secret values and comments are never returned over MCP — only variable names.'
+                            : 'Only .env secret blocks expose redacted variable names; raw secret values are never returned over MCP.',
+                };
+            };
+
+            if (secretAction === 'check_approval') {
+                const approvalId = asStr(args['approvalId']) ?? '';
+                if (!approvalId) throw new Error('approvalId is required.');
+                const approval = deps.policy.getApprovalById(client.id, approvalId);
+                if (!approval || approval.toolName !== 'secrets_meta:request_reveal') {
+                    throw new Error('Approval request not found for this client.');
+                }
+                if (approval.status === 'pending') {
+                    return {
+                        status: 'approval_required',
+                        approvalId: approval.id,
+                        deduplicated: true,
+                        message:
+                            'Approval is still pending in DevLedger → Settings → MCP. Approve it there, then check again.',
+                    };
+                }
+                if (approval.status === 'denied' || approval.status === 'expired') {
+                    if (approval.status === 'denied') deps.policy.notifyDeniedRetry(approval.id);
+                    return {
+                        status: 'denied',
+                        approvalId: approval.id,
+                        message:
+                            'This request was denied or expired in DevLedger → Settings → MCP and is not allowed.',
+                    };
+                }
+                const targetSecretId =
+                    typeof approval.payload['secretBlockId'] === 'string'
+                        ? approval.payload['secretBlockId']
+                        : '';
+                if (!targetSecretId) throw new Error('Approval payload is missing secretBlockId.');
+                return redeemSecret(approval.id, targetSecretId);
+            }
+
+            if (secretAction !== 'request_reveal') {
+                throw new Error(`Unsupported secrets_meta action: ${secretAction}`);
+            }
+
             const secretId = asStr(args['secretBlockId']) ?? '';
             if (!secretId) throw new Error('secretBlockId is required.');
             const meta = deps.db
@@ -562,63 +762,52 @@ export function executeMcpTool(
             if (meta.locked) throw new Error('Secret block belongs to a Vault-locked note.');
             deps.policy.assertAllowed(client, 'devledger:read', meta.project_id);
 
-            const existingApproval = deps.policy.findActiveApprovalForSecret(client.id, secretId);
+            const fingerprint = computeApprovalFingerprint('secrets_meta:request_reveal', {
+                secretBlockId: secretId,
+            });
+            const existingApproval = deps.policy.findApprovalByFingerprint(
+                client.id,
+                'secrets_meta:request_reveal',
+                fingerprint,
+            );
             if (existingApproval?.status === 'pending') {
                 return {
                     status: 'approval_required',
                     approvalId: existingApproval.id,
                     deduplicated: true,
                     message:
-                        'Approval is already pending in DevLedger → Settings → MCP. Approve it there, then retry to fetch redacted variable names only (values are never exposed).',
+                        'Approval is already pending in DevLedger → Settings → MCP. Approve it there, then call request_reveal or check_approval to fetch redacted variable names only (values are never exposed).',
+                };
+            }
+            if (existingApproval?.status === 'denied') {
+                deps.policy.notifyDeniedRetry(existingApproval.id);
+                return {
+                    status: 'denied',
+                    approvalId: existingApproval.id,
+                    message:
+                        'This request was denied by the user in DevLedger → Settings → MCP and is not allowed.',
                 };
             }
             if (existingApproval?.status === 'approved') {
-                if (!deps.secretBlocks) {
-                    throw new Error('Secret block service is unavailable.');
-                }
-                let plaintext = '';
-                try {
-                    const revealed = deps.secretBlocks.reveal(secretId);
-                    plaintext = revealed.plaintext;
-                } catch (err) {
-                    const msg = err instanceof Error ? err.message : '';
-                    if (/locked|unlock/i.test(msg)) {
-                        return {
-                            status: 'vault_locked',
-                            approvalId: existingApproval.id,
-                            message:
-                                'Approved, but the DevLedger Vault is locked. Unlock Vault locally and retry to read redacted variable names only.',
-                        };
-                    }
-                    throw new Error('Could not read secret block metadata.');
-                }
-                const keys = meta.kind === 'env' ? extractStrictEnvKeys(plaintext) : [];
-                return {
-                    status: 'approved_redacted_keys',
-                    approvalId: existingApproval.id,
-                    secretBlockId: secretId,
-                    label: meta.label,
-                    kind: meta.kind,
-                    keys,
-                    redactedEnvExample: keys.map((k) => `${k}=`).join('\n'),
-                    note:
-                        meta.kind === 'env'
-                            ? 'Secret values and comments are never returned over MCP — only variable names.'
-                            : 'Only .env secret blocks expose redacted variable names; raw secret values are never returned over MCP.',
-                };
+                return redeemSecret(existingApproval.id, secretId);
             }
             const approvalReason = asStr(args['reason']);
             const approval = deps.policy.createApprovalRequest(
                 client.id,
                 'secrets_meta:request_reveal',
                 `Share redacted variable names (no values) for Vault secret block “${meta.label}” (${secretId}): ${approvalReason ?? 'requested by LLM'}`,
-                { secretBlockId: secretId, mode: 'redacted_keys_only', reason: approvalReason ?? null },
+                {
+                    secretBlockId: secretId,
+                    mode: 'redacted_keys_only',
+                    reason: approvalReason ?? null,
+                    fingerprint,
+                },
             );
             return {
                 status: 'approval_required',
                 approvalId: approval.id,
                 message:
-                    'Approve this request in DevLedger → Settings → MCP, then call request_reveal again to receive redacted .env variable names only (values are never exposed).',
+                    'Approve this request in DevLedger → Settings → MCP, then call request_reveal or check_approval with approvalId to receive redacted .env variable names only (values are never exposed).',
             };
         }
         case 'auto_capture': {

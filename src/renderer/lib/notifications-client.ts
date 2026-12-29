@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { toast } from 'sonner';
 import type {
     EntityType,
@@ -5,6 +6,12 @@ import type {
     NotificationRecord,
     WorkspaceNavigationTarget,
 } from '@shared/contracts';
+import {
+    isMcpApprovalNotification,
+    isMcpDeniedRetryNotification,
+    isMcpNotification,
+} from '@domain/mcp-approval-notification';
+import { McpApprovalToast } from '@/components/shared/McpApprovalToast';
 import { targetFromRecord } from './navigation';
 
 export const NOTIFICATION_UPDATED_EVENT = 'devledger:notifications-updated';
@@ -52,6 +59,29 @@ function resolveNotificationAssetUrl(asset: string): string | undefined {
     }
 }
 
+function resolveNotificationTarget(item: NotificationRecord): {
+    target: WorkspaceNavigationTarget;
+    label: string;
+} | null {
+    if (isMcpDeniedRetryNotification(item) || isMcpApprovalNotification(item)) {
+        return {
+            target: {
+                view: 'settings',
+                settingsSection: 'mcp',
+                ...(item.entityId ? { recordId: item.entityId } : {}),
+            },
+            label: isMcpDeniedRetryNotification(item) ? 'Open decision' : 'Review request',
+        };
+    }
+    if (item.entityId && NAVIGABLE_ENTITIES.has(item.entityType)) {
+        return {
+            target: targetFromRecord(item.entityType as EntityType, item.entityId),
+            label: `Open ${item.entityType}`,
+        };
+    }
+    return null;
+}
+
 function showBrowserPush(
     item: NotificationRecord,
     onNavigateTarget: (target: WorkspaceNavigationTarget) => void,
@@ -73,8 +103,15 @@ function showBrowserPush(
         });
         push.onclick = () => {
             window.focus();
-            if (item.entityId && NAVIGABLE_ENTITIES.has(item.entityType)) {
-                onNavigateTarget(targetFromRecord(item.entityType as EntityType, item.entityId));
+            const resolved = resolveNotificationTarget(item);
+            if (resolved) {
+                if (typeof window.devLedger?.notifications?.markRead === 'function') {
+                    void window.devLedger.notifications
+                        .markRead(item.id)
+                        .then(emitNotificationsUpdated)
+                        .catch(() => undefined);
+                }
+                onNavigateTarget(resolved.target);
             }
             push.close();
         };
@@ -94,42 +131,70 @@ export function dispatchRendererNotifications(
 
     for (const item of payload.notifications) {
         if (allowInApp && rememberBounded(shownToastIds, item.id)) {
-            const canJump = Boolean(item.entityId && NAVIGABLE_ENTITIES.has(item.entityType));
-            toast.info(item.title, {
-                id: `notif-${item.id}`,
-                description: item.body,
-                duration: 12_000,
-                action: canJump
-                    ? {
-                          label: `Open ${item.entityType}`,
-                          onClick: () => {
-                              if (typeof window.devLedger?.notifications?.markRead === 'function') {
-                                  void window.devLedger.notifications
-                                      .markRead(item.id)
-                                      .then(emitNotificationsUpdated)
-                                      .catch(() => undefined);
-                              }
-                              onNavigateTarget(
-                                  targetFromRecord(item.entityType as EntityType, item.entityId!),
-                              );
-                          },
-                      }
-                    : undefined,
-                cancel:
-                    item.kind === 'reminder' && item.reminderId
+            const resolved = resolveNotificationTarget(item);
+            if (isMcpNotification(item)) {
+                const toastId = `notif-${item.id}`;
+                toast.custom(
+                    (id) =>
+                        createElement(McpApprovalToast, {
+                            title: item.title,
+                            body: item.body,
+                            onDismiss: () => toast.dismiss(id),
+                            onReview: () => {
+                                toast.dismiss(id);
+                                if (typeof window.devLedger?.notifications?.markRead === 'function') {
+                                    void window.devLedger.notifications
+                                        .markRead(item.id)
+                                        .then(emitNotificationsUpdated)
+                                        .catch(() => undefined);
+                                }
+                                onNavigateTarget(
+                                    resolved?.target ?? { view: 'settings', settingsSection: 'mcp' },
+                                );
+                            },
+                        }),
+                    {
+                        id: toastId,
+                        duration: 18_000,
+                        unstyled: true,
+                        className: 'bg-transparent! border-0! p-0! shadow-none!',
+                    },
+                );
+            } else {
+                toast.info(item.title, {
+                    id: `notif-${item.id}`,
+                    description: item.body,
+                    duration: 12_000,
+                    action: resolved
                         ? {
-                              label: 'Snooze 15m',
+                              label: resolved.label,
                               onClick: () => {
-                                  if (typeof window.devLedger?.notifications?.snooze === 'function') {
+                                  if (typeof window.devLedger?.notifications?.markRead === 'function') {
                                       void window.devLedger.notifications
-                                          .snooze(item.id, 15)
+                                          .markRead(item.id)
                                           .then(emitNotificationsUpdated)
                                           .catch(() => undefined);
                                   }
+                                  onNavigateTarget(resolved.target);
                               },
                           }
                         : undefined,
-            });
+                    cancel:
+                        item.kind === 'reminder' && item.reminderId
+                            ? {
+                                  label: 'Snooze 15m',
+                                  onClick: () => {
+                                      if (typeof window.devLedger?.notifications?.snooze === 'function') {
+                                          void window.devLedger.notifications
+                                              .snooze(item.id, 15)
+                                              .then(emitNotificationsUpdated)
+                                              .catch(() => undefined);
+                                      }
+                                  },
+                              }
+                            : undefined,
+                });
+            }
         }
 
         if (

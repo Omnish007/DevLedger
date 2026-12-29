@@ -1,3 +1,5 @@
+import type { EntityType } from './common.js';
+
 export type NoteLifecycleStatus =
     'active' | 'proposed' | 'accepted' | 'superseded' | 'deprecated' | 'resolved';
 
@@ -76,6 +78,10 @@ export interface McpPendingApprovalRecord {
     targetLabel?: string | undefined;
     noteTitle?: string | undefined;
     projectName?: string | undefined;
+    targetEntityType?: EntityType | undefined;
+    targetEntityId?: string | undefined;
+    noteId?: string | undefined;
+    projectId?: string | undefined;
     reason?: string | undefined;
     payloadPreview: string;
     status: 'pending' | 'approved' | 'denied' | 'expired';

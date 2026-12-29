@@ -18,6 +18,7 @@ import type {
     SemanticIndexReport,
     SemanticVectorStats,
     VaultStatus,
+    WorkspaceNavigationTarget,
 } from '@shared/contracts';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -33,6 +34,9 @@ import { SettingsVaultTab } from './SettingsVaultTab';
 type SectionId = 'general' | 'templates' | 'vault' | 'backups' | 'mcp' | 'ai' | 'system';
 
 type Props = {
+    initialSection?: SectionId | undefined;
+    focusApprovalId?: string | undefined;
+    onNavigateTarget?: ((target: WorkspaceNavigationTarget) => void) | undefined;
     metadata: AppMetadata | null;
     settings: Record<string, unknown>;
     vaultStatus: VaultStatus;
@@ -65,18 +69,22 @@ const SETTINGS_CATEGORIES: Array<[SectionId, string, typeof SlidersHorizontal]> 
     ['templates', 'Templates', FileText],
     ['vault', 'Vault & Privacy', ShieldCheck],
     ['backups', 'Backups & Restore', HardDriveDownload],
-    ['mcp', 'AI & MCP (BYOB)', Plug],
+    ['mcp', 'AI & MCP', Plug],
     ['ai', 'Offline AI (Optional)', Sparkles],
     ['system', 'Health & Activity', Activity],
 ];
 
 export function SettingsPage(props: Props) {
-    const { onCheckOllama, onSettingChange } = props;
-    const [section, setSection] = useState<SectionId>('general');
+    const { initialSection, onCheckOllama, onSettingChange } = props;
+    const [section, setSection] = useState<SectionId>(initialSection ?? 'general');
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
     const [saving, setSaving] = useState(false);
     const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
+
+    useEffect(() => {
+        if (initialSection) setSection(initialSection);
+    }, [initialSection]);
 
     useEffect(() => {
         if (section !== 'ai' || ollamaStatus) return;
@@ -187,7 +195,14 @@ export function SettingsPage(props: Props) {
                             onClearOfflineBackupDestination={props.onClearOfflineBackupDestination}
                         />
                     )}
-                    {section === 'mcp' && <SettingsMcpTab onMessage={setMessage} onError={setError} />}
+                    {section === 'mcp' && (
+                        <SettingsMcpTab
+                            focusApprovalId={props.focusApprovalId}
+                            onNavigateTarget={props.onNavigateTarget}
+                            onMessage={setMessage}
+                            onError={setError}
+                        />
+                    )}
                     {section === 'ai' && (
                         <SettingsAiTab
                             settings={props.settings}

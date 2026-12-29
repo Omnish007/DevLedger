@@ -20,7 +20,8 @@ function sameNavTarget(a: WorkspaceNavigationTarget, b: WorkspaceNavigationTarge
         a.view === b.view &&
         (a.recordId ?? undefined) === (b.recordId ?? undefined) &&
         (a.projectId ?? null) === (b.projectId ?? null) &&
-        (a.tag ?? undefined) === (b.tag ?? undefined)
+        (a.tag ?? undefined) === (b.tag ?? undefined) &&
+        (a.settingsSection ?? undefined) === (b.settingsSection ?? undefined)
     );
 }
 

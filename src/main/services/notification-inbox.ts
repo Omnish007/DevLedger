@@ -133,16 +133,26 @@ export class NotificationInboxService {
         title: string,
         body: string,
         idempotencyKey: string,
+        entityId: string | null = null,
     ): InboxNotification {
         const timestamp = now();
         const id = randomUUID();
         this.db
             .prepare(
                 `INSERT OR IGNORE INTO notifications
-      (id, idempotency_key, entity_type, kind, title, body, status, created_at, delivered_at)
-      VALUES (?, ?, 'system', ?, ?, ?, 'unread', ?, ?)`,
+      (id, idempotency_key, entity_type, entity_id, kind, title, body, status, created_at, delivered_at)
+      VALUES (?, ?, 'system', ?, ?, ?, ?, 'unread', ?, ?)`,
             )
-            .run(id, idempotencyKey, kind, title.slice(0, 160), body.slice(0, 2000), timestamp, timestamp);
+            .run(
+                id,
+                idempotencyKey,
+                entityId,
+                kind,
+                title.slice(0, 160),
+                body.slice(0, 2000),
+                timestamp,
+                timestamp,
+            );
         return mapNotification(
             this.db
                 .prepare('SELECT * FROM notifications WHERE idempotency_key = ?')

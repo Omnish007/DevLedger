@@ -238,6 +238,13 @@ export interface DevLedgerApi {
         ): Promise<McpClientRecord>;
         revokeClient(id: string): Promise<void>;
         listApprovals(): Promise<McpPendingApprovalRecord[]>;
+        listResolvedApprovals(options?: {
+            clientId?: string | undefined;
+            status?: 'approved' | 'denied' | undefined;
+            limit?: number | undefined;
+        }): Promise<McpPendingApprovalRecord[]>;
+        removeApproval(id: string): Promise<void>;
+        clearResolvedApprovals(clientId: string, status?: 'approved' | 'denied'): Promise<number>;
         resolveApproval(id: string, decision: 'approved' | 'denied'): Promise<McpPendingApprovalRecord>;
         buildContextPack(
             projectId: string,

@@ -369,13 +369,14 @@ export const COMPACT_MCP_TOOLS: readonly McpToolDefinition[] = [
     {
         name: 'secrets_meta',
         description:
-            'List Vault secret block metadata ONLY, or request human-approved redacted .env variable names (secret values and comments are never returned over MCP).',
+            'List Vault secret block metadata ONLY, request human-approved redacted .env variable names, or check/redeem an approvalId (secret values and comments are never returned over MCP).',
         inputSchema: {
             type: 'object',
             properties: {
-                action: { enum: ['list_meta', 'request_reveal'] },
+                action: { enum: ['list_meta', 'request_reveal', 'check_approval'] },
                 projectId: { type: ['string', 'null'] },
                 secretBlockId: { type: 'string' },
+                approvalId: { type: 'string' },
                 reason: { type: 'string' },
             },
             required: ['action'],

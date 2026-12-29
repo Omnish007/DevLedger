@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import type {
     AutoCaptureInput,
-    EntityType,
     McpClientCreateInput,
     McpScope,
     NoteMemoryCard,
@@ -19,7 +18,6 @@ import {
     moveNoteFolder,
     renameNoteFolder,
 } from '../services/workspace/note-folders.ts';
-import { purgeFromTrash } from '../services/workspace/trash.ts';
 import type { IpcHandlerContext, IpcRegistrar } from './contracts.ts';
 import { idInput, noInput, searchInput } from './schemas.ts';
 
@@ -33,7 +31,7 @@ const mcpScope = z.enum([
 ]);
 
 export function registerMcpAndExplorerHandlers(register: IpcRegistrar, context: IpcHandlerContext): void {
-    const { dependencies, workspace, mcp, documents, secretBlocks } = context;
+    const { dependencies, workspace, mcp, secretBlocks } = context;
 
     // Notes Explorer folders
     register('folders:list', z.string().uuid().nullable().optional(), (projectId) =>
@@ -270,22 +268,28 @@ export function registerMcpAndExplorerHandlers(register: IpcRegistrar, context: 
     });
     register('mcp:listApprovals', noInput, () => mcp.listPendingApprovals());
     register(
-        'mcp:resolveApproval',
-        z.tuple([idInput, z.enum(['approved', 'denied'])]),
-        async ([id, decision]) => {
-            const resolved = mcp.resolveApproval(id, decision);
-            if (decision === 'approved' && resolved.toolName === 'trash:purge') {
-                const payload = JSON.parse(resolved.payloadPreview) as {
-                    entityType?: EntityType;
-                    entityId?: string;
-                };
-                if (payload.entityType && payload.entityId) {
-                    await purgeFromTrash(dependencies.db, documents, payload.entityType, payload.entityId);
-                    dependencies.onWorkspaceMutated?.(['trash']);
-                }
-            }
-            dependencies.onWorkspaceMutated?.(['mcp']);
-            return resolved;
-        },
+        'mcp:listResolvedApprovals',
+        z
+            .object({
+                clientId: idInput.optional(),
+                status: z.enum(['approved', 'denied']).optional(),
+                limit: z.number().int().min(1).max(200).optional(),
+            })
+            .optional(),
+        (input) => mcp.listResolvedApprovals(input),
+    );
+    register('mcp:removeApproval', idInput, (id) => {
+        mcp.removeApproval(id);
+    });
+    register(
+        'mcp:clearResolvedApprovals',
+        z.object({
+            clientId: idInput,
+            status: z.enum(['approved', 'denied']).optional(),
+        }),
+        (input) => mcp.clearResolvedApprovals(input.clientId, input.status),
+    );
+    register('mcp:resolveApproval', z.tuple([idInput, z.enum(['approved', 'denied'])]), ([id, decision]) =>
+        mcp.resolveApproval(id, decision),
     );
 }

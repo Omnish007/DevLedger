@@ -1,5 +1,9 @@
 import { BrowserWindow, Notification } from 'electron';
 import { resolveAppIconPath } from './app-icon.js';
+import {
+    isMcpApprovalNotification,
+    isMcpDeniedRetryNotification,
+} from '../domain/mcp-approval-notification.js';
 import type { InboxNotification } from './services/notification-inbox.js';
 
 const entityRouteMap: Record<string, 'projects' | 'notes' | 'tasks' | 'documents' | 'contacts'> = {
@@ -14,10 +18,12 @@ export function dispatchDeliveredNotifications(
     items: InboxNotification[],
     openMainWindow: () => BrowserWindow,
     isShuttingDown: () => boolean,
+    options: { allowNative?: boolean } = {},
 ): boolean {
     if (!items.length || isShuttingDown()) return false;
+    const allowNative = options.allowNative ?? true;
     let nativeShown = false;
-    if (Notification.isSupported()) {
+    if (allowNative && Notification.isSupported()) {
         nativeShown = true;
         const iconPath = resolveAppIconPath();
         const batch = items.slice(0, 3);
@@ -30,14 +36,23 @@ export function dispatchDeliveredNotifications(
             });
             toastNotification.on('click', () => {
                 const win = openMainWindow();
+                const isApproval = isMcpApprovalNotification(item);
+                const isDeniedRetry = isMcpDeniedRetryNotification(item);
                 const view = entityRouteMap[item.entityType];
-                if (view && item.entityId) {
+                const target =
+                    isApproval || isDeniedRetry
+                        ? {
+                              view: 'settings' as const,
+                              settingsSection: 'mcp' as const,
+                              ...(item.entityId ? { recordId: item.entityId } : {}),
+                          }
+                        : view && item.entityId
+                          ? { view, recordId: item.entityId }
+                          : null;
+                if (target) {
                     const sendTarget = () => {
                         if (!win.isDestroyed()) {
-                            win.webContents.send('notifications:open-target', {
-                                view,
-                                recordId: item.entityId,
-                            });
+                            win.webContents.send('notifications:open-target', target);
                         }
                     };
                     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', sendTarget);
