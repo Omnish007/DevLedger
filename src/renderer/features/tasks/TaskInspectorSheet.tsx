@@ -200,18 +200,25 @@ export function TaskInspectorSheet({
                     <>
                         <SheetHeader className="shrink-0 border-b border-border/80 bg-card px-6 pt-5 pb-4 pr-12">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <button
-                                    type="button"
-                                    className="inline-flex min-h-6 items-center gap-1.5 rounded-md border border-border/70 bg-surface-subtle/60 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-surface-hover hover:text-foreground"
-                                    onClick={() => {
-                                        onClose();
-                                        onNavigate({ view: 'projects', recordId: task.projectId });
-                                    }}
-                                >
-                                    <FolderKanban className="size-3.5 text-primary/80" />
-                                    <span>{projectName ?? 'Project'}</span>
-                                    <ArrowUpRight className="size-3 opacity-70" />
-                                </button>
+                                {task.projectId ? (
+                                    <button
+                                        type="button"
+                                        className="inline-flex min-h-6 items-center gap-1.5 rounded-md border border-border/70 bg-surface-subtle/60 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-surface-hover hover:text-foreground"
+                                        onClick={() => {
+                                            onClose();
+                                            onNavigate({ view: 'projects', recordId: task.projectId! });
+                                        }}
+                                    >
+                                        <FolderKanban className="size-3.5 text-primary/80" />
+                                        <span>{projectName ?? 'Project'}</span>
+                                        <ArrowUpRight className="size-3 opacity-70" />
+                                    </button>
+                                ) : (
+                                    <span className="inline-flex min-h-6 items-center gap-1.5 rounded-md border border-border/70 bg-surface-subtle/40 px-2 py-0.5 text-xs text-muted-foreground">
+                                        <FolderKanban className="size-3.5 opacity-60" />
+                                        <span>No project</span>
+                                    </span>
+                                )}
                                 {sourceNote && (
                                     <button
                                         type="button"
@@ -318,12 +325,12 @@ export function TaskInspectorSheet({
                                 </Alert>
                             )}
 
-                            <div className="rounded-xl border border-border/80 bg-surface-subtle/30 p-3.5">
+                            <div className="settings-group p-3.5">
                                 <div className="grid grid-cols-2 gap-3 text-xs">
-                                    <div className="space-y-1.5 font-medium">
+                                    <div className="space-y-1 font-medium">
                                         <label
                                             htmlFor="task-inspector-status"
-                                            className="block text-[11px] uppercase tracking-wider text-muted-foreground"
+                                            className="block text-[11px] font-medium text-muted-foreground"
                                         >
                                             Status
                                         </label>
@@ -354,10 +361,10 @@ export function TaskInspectorSheet({
                                             ))}
                                         </NativeSelect>
                                     </div>
-                                    <div className="space-y-1.5 font-medium">
+                                    <div className="space-y-1 font-medium">
                                         <label
                                             htmlFor="task-inspector-priority"
-                                            className="block text-[11px] uppercase tracking-wider text-muted-foreground"
+                                            className="block text-[11px] font-medium text-muted-foreground"
                                         >
                                             Priority
                                         </label>
@@ -389,10 +396,10 @@ export function TaskInspectorSheet({
                                             ))}
                                         </NativeSelect>
                                     </div>
-                                    <div className="flex items-center gap-2 rounded-lg border border-border/65 bg-card px-2.5 py-2">
+                                    <div className="flex items-center gap-2 border-t border-border/65 pt-2.5">
                                         <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />
                                         <div className="min-w-0">
-                                            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                                            <span className="block text-[11px] text-muted-foreground">
                                                 Due
                                             </span>
                                             <span className="block truncate font-medium text-foreground tabular-nums">
@@ -402,10 +409,10 @@ export function TaskInspectorSheet({
                                             </span>
                                         </div>
                                     </div>
-                                    <div className="flex items-center gap-2 rounded-lg border border-border/65 bg-card px-2.5 py-2">
+                                    <div className="flex items-center gap-2 border-t border-border/65 pt-2.5">
                                         <Clock3 className="size-3.5 shrink-0 text-muted-foreground" />
                                         <div className="min-w-0">
-                                            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                                            <span className="block text-[11px] text-muted-foreground">
                                                 Estimate
                                             </span>
                                             <span className="block truncate font-medium text-foreground tabular-nums">
@@ -418,7 +425,7 @@ export function TaskInspectorSheet({
                                 </div>
                             </div>
 
-                            <div className="rounded-xl border border-border/80 bg-card p-4 shadow-[var(--shadow-xs)]">
+                            <div className="border-t border-border/70 pt-4">
                                 <TaskBlockerSection
                                     key={task.id}
                                     taskId={task.id}
@@ -444,7 +451,7 @@ export function TaskInspectorSheet({
                                 onError={setError}
                             />
 
-                            <div className="rounded-xl border border-border/80 bg-card p-4 shadow-[var(--shadow-xs)]">
+                            <div className="border-t border-border/70 pt-4">
                                 <TaskTimeSection
                                     key={task.id}
                                     taskId={task.id}
@@ -460,7 +467,7 @@ export function TaskInspectorSheet({
                                 />
                             </div>
 
-                            <div className="rounded-xl border border-border/80 bg-card p-4 shadow-[var(--shadow-xs)]">
+                            <div className="border-t border-border/70 pt-4">
                                 <RecordConnectionsPanel
                                     entityType="task"
                                     entityId={task.id}

@@ -6,6 +6,7 @@ import {
     MoreHorizontal,
     Pencil,
     RotateCcw,
+    Trash2,
 } from 'lucide-react';
 import type { ProjectRecord, ProjectStatus } from '@shared/contracts';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,7 @@ const STATUS_DOT: Record<ProjectStatus, string> = {
     active: 'bg-success',
     on_hold: 'bg-warning',
     completed: 'bg-primary',
-    archived: 'bg-muted-foreground/60',
+    archived: 'bg-muted-foreground/55',
 };
 
 interface ProjectCardProps {
@@ -32,6 +33,7 @@ interface ProjectCardProps {
     onExport: (id: string) => void;
     onArchive: (id: string) => void;
     onRestore: (id: string) => void;
+    onDelete: (project: ProjectRecord) => void;
 }
 
 export function ProjectCard({
@@ -41,6 +43,7 @@ export function ProjectCard({
     onExport,
     onArchive,
     onRestore,
+    onDelete,
 }: ProjectCardProps) {
     const done = Math.max(0, project.taskCount - project.openTaskCount);
     const pct = project.taskCount > 0 ? Math.round((done / project.taskCount) * 100) : 0;
@@ -48,19 +51,17 @@ export function ProjectCard({
     return (
         <article
             onClick={() => onInspect(project)}
-            className="group flex cursor-pointer flex-col justify-between rounded-[var(--workspace-radius)] border border-border bg-card p-4 shadow-[var(--shadow-xs)] transition-colors hover:border-border hover:bg-surface-subtle/40"
+            className="settings-group group flex cursor-pointer flex-col justify-between p-4 transition-colors hover:bg-surface-hover/40"
         >
             <div>
-                <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-subtle text-muted-foreground">
-                            <FolderKanban className="size-4" />
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-border/75 bg-surface-subtle px-2.5 py-0.5 text-xs font-medium capitalize text-foreground">
-                            <span className={`size-1.5 rounded-full ${STATUS_DOT[project.status]}`} />
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+                        <span className="inline-flex shrink-0 items-center gap-1.5 font-medium capitalize text-foreground/85">
+                            <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS_DOT[project.status]}`} />
                             {project.status.replaceAll('_', ' ')}
                         </span>
-                        <span className="text-xs text-muted-foreground">
+                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span className="truncate">
                             {project.type === 'greenfield' ? 'Greenfield' : 'Ongoing'}
                         </span>
                     </div>
@@ -70,7 +71,7 @@ export function ProjectCard({
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="size-8 text-muted-foreground hover:text-foreground"
+                                    className="size-7 text-muted-foreground opacity-75 hover:text-foreground group-hover:opacity-100"
                                     aria-label={`Actions for ${project.name}`}
                                 >
                                     <MoreHorizontal className="size-4" />
@@ -96,20 +97,24 @@ export function ProjectCard({
                                         Restore project
                                     </DropdownMenuItem>
                                 ) : (
-                                    <DropdownMenuItem
-                                        variant="destructive"
-                                        onSelect={() => onArchive(project.id)}
-                                    >
+                                    <DropdownMenuItem onSelect={() => onArchive(project.id)}>
                                         <Archive className="size-3.5" />
                                         Archive project
                                     </DropdownMenuItem>
                                 )}
+                                <DropdownMenuItem
+                                    variant="destructive"
+                                    onSelect={() => onDelete(project)}
+                                >
+                                    <Trash2 className="size-3.5" />
+                                    Delete project
+                                </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </div>
                 </div>
 
-                <h2 className="mt-3 text-base font-semibold tracking-tight text-foreground">
+                <h2 className="mt-2.5 text-[15px] font-semibold tracking-[-0.015em] text-foreground">
                     <button
                         type="button"
                         onClick={(event) => {
@@ -128,14 +133,14 @@ export function ProjectCard({
                 )}
             </div>
 
-            <div className="mt-4 space-y-2.5 border-t border-border/65 pt-3">
+            <div className="mt-4 space-y-2 border-t border-border/65 pt-3">
                 {project.taskCount > 0 ? (
                     <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs tabular-nums text-muted-foreground">
+                        <div className="flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
                             <span>
                                 {done} of {project.taskCount} tasks done
                             </span>
-                            <span>{pct}%</span>
+                            <span className="font-mono">{pct}%</span>
                         </div>
                         <div
                             role="progressbar"
@@ -143,23 +148,23 @@ export function ProjectCard({
                             aria-valuenow={pct}
                             aria-valuemin={0}
                             aria-valuemax={100}
-                            className="h-1.5 overflow-hidden rounded-full bg-surface-subtle"
+                            className="h-1 overflow-hidden rounded-full bg-surface-subtle"
                         >
                             <div
-                                className="h-full rounded-full bg-primary/85 transition-all"
+                                className="h-full rounded-full bg-primary/80 transition-all"
                                 style={{ width: `${pct}%` }}
                             />
                         </div>
                     </div>
                 ) : (
-                    <p className="text-xs text-muted-foreground">No tasks queued yet</p>
+                    <p className="text-[11px] text-muted-foreground">No tasks queued yet</p>
                 )}
-                <div className="flex items-center justify-between text-xs tabular-nums text-muted-foreground">
+                <div className="flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
                     <span>
                         {project.openTaskCount} open · {project.noteCount} notes
                     </span>
                     <span className="inline-flex items-center gap-1">
-                        Updated {formatRelative(project.updatedAt)}
+                        {formatRelative(project.updatedAt)}
                         <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-80 group-focus-within:opacity-80" />
                     </span>
                 </div>

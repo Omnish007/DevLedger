@@ -194,14 +194,18 @@ export function TasksPage({
                 if (requestId === pageRequest.current) {
                     setPageTasks(page.items);
                     setPageTotal(page.total);
-                    const ids = [...new Set(page.items.map((t) => t.projectId))];
-                    void window.devLedger.projects
-                        .getNames(ids)
-                        .then((names) => {
-                            if (requestId === pageRequest.current)
-                                setProjectNames((c) => ({ ...c, ...names }));
-                        })
-                        .catch(() => undefined);
+                    const ids = [
+                        ...new Set(page.items.map((t) => t.projectId).filter((id): id is string => Boolean(id))),
+                    ];
+                    if (ids.length > 0) {
+                        void window.devLedger.projects
+                            .getNames(ids)
+                            .then((names) => {
+                                if (requestId === pageRequest.current)
+                                    setProjectNames((c) => ({ ...c, ...names }));
+                            })
+                            .catch(() => undefined);
+                    }
                     const taskIds = page.items.map((t) => t.id);
                     if (typeof window.devLedger.tasks.relationSummaries === 'function') {
                         void window.devLedger.tasks
@@ -245,7 +249,7 @@ export function TasksPage({
             .then((found) => {
                 if (!active) return;
                 setInspectedFallback(found ?? null);
-                if (found) {
+                if (found?.projectId) {
                     void window.devLedger.projects
                         .getNames([found.projectId])
                         .then((names) => {
@@ -544,8 +548,8 @@ export function TasksPage({
                 onError={(message) => setError(message)}
             />
 
-            <div className="workspace-surface task-queue @container overflow-hidden rounded-[var(--workspace-radius)]">
-                <div className="hidden grid-cols-[minmax(180px,1.5fr)_116px_132px_78px_98px_98px] gap-2.5 border-b border-border bg-surface-subtle/60 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground @[680px]:grid">
+            <div className="settings-group task-queue @container overflow-hidden">
+                <div className="hidden grid-cols-[minmax(180px,1.5fr)_116px_132px_78px_98px_98px] gap-2.5 border-b border-border/70 bg-surface-subtle/35 px-4 py-2 text-[11px] font-medium text-muted-foreground @[680px]:grid">
                     <span>Task</span>
                     <span>Project</span>
                     <span>Status</span>
@@ -624,7 +628,9 @@ export function TasksPage({
                                 hasChildren={hasChildren}
                                 contextOnly={contextOnly}
                                 collapsed={collapsedIds.has(task.id)}
-                                projectName={projectNames[task.projectId] ?? 'Project'}
+                                projectName={
+                                    task.projectId ? (projectNames[task.projectId] ?? 'Project') : 'No project'
+                                }
                                 activeTimer={activeTimer}
                                 relations={relationSummaries[task.id]}
                                 busy={busyId === task.id}
@@ -676,7 +682,9 @@ export function TasksPage({
             />
             <TaskInspectorSheet
                 task={inspectedTask}
-                projectName={inspectedTask ? projectNames[inspectedTask.projectId] : undefined}
+                projectName={
+                    inspectedTask?.projectId ? projectNames[inspectedTask.projectId] : undefined
+                }
                 activeTimer={activeTimer}
                 onClose={() => setInspectedTaskId(null)}
                 onEdit={beginEdit}

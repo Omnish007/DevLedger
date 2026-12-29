@@ -130,7 +130,7 @@ export function listTrashPage(
                     .get(row.entity_id) as
                     | {
                           id: string;
-                          project_id: string;
+                          project_id: string | null;
                           title: string;
                           status: string;
                           priority: string;
@@ -141,8 +141,10 @@ export function listTrashPage(
                 exists = true;
                 title = rec.title;
                 projectId = rec.project_id;
-                const proj = projectsById.get(projectId);
-                parentDeleted = !proj || Boolean(proj.deleted_at);
+                if (projectId) {
+                    const proj = projectsById.get(projectId);
+                    parentDeleted = !proj || Boolean(proj.deleted_at);
+                }
                 subtitle = `Task · ${rec.status.replaceAll('_', ' ')} · ${rec.priority}`;
                 break;
             }
@@ -260,11 +262,19 @@ export function restoreFromTrash(
                     now,
                     entityId,
                 );
-                const cascadeIds = Array.isArray(snapshot['cascadeTaskIds'])
-                    ? (snapshot['cascadeTaskIds'] as unknown[]).filter(
-                          (v): v is string => typeof v === 'string',
-                      )
-                    : [];
+                const restoreList = (key: string): string[] =>
+                    Array.isArray(snapshot[key])
+                        ? (snapshot[key] as unknown[]).filter((v): v is string => typeof v === 'string')
+                        : [];
+                const cascadeFolderIds = restoreList('cascadeFolderIds');
+                if (cascadeFolderIds.length > 0) {
+                    const ph = cascadeFolderIds.map(() => '?').join(',');
+                    db.prepare(
+                        `UPDATE note_folders SET deleted_at = NULL, updated_at = ?
+                         WHERE project_id = ? AND deleted_at IS NOT NULL AND id IN (${ph})`,
+                    ).run(now, entityId, ...cascadeFolderIds);
+                }
+                const cascadeIds = restoreList('cascadeTaskIds');
                 if (cascadeIds.length > 0) {
                     const ph = cascadeIds.map(() => '?').join(',');
                     db.prepare(
@@ -275,6 +285,28 @@ export function restoreFromTrash(
                         `DELETE FROM entity_trash WHERE entity_type = 'task' AND entity_id IN (${ph})`,
                     ).run(...cascadeIds);
                 }
+                const cascadeNoteIds = restoreList('cascadeNoteIds');
+                if (cascadeNoteIds.length > 0) {
+                    const ph = cascadeNoteIds.map(() => '?').join(',');
+                    db.prepare(
+                        `UPDATE notes SET deleted_at = NULL, updated_at = ?
+                         WHERE project_id = ? AND deleted_at IS NOT NULL AND id IN (${ph})`,
+                    ).run(now, entityId, ...cascadeNoteIds);
+                    db.prepare(
+                        `DELETE FROM entity_trash WHERE entity_type = 'note' AND entity_id IN (${ph})`,
+                    ).run(...cascadeNoteIds);
+                }
+                const cascadeDocumentIds = restoreList('cascadeDocumentIds');
+                if (cascadeDocumentIds.length > 0) {
+                    const ph = cascadeDocumentIds.map(() => '?').join(',');
+                    db.prepare(
+                        `UPDATE documents SET deleted_at = NULL, updated_at = ?
+                         WHERE project_id = ? AND deleted_at IS NOT NULL AND id IN (${ph})`,
+                    ).run(now, entityId, ...cascadeDocumentIds);
+                    db.prepare(
+                        `DELETE FROM entity_trash WHERE entity_type = 'document' AND entity_id IN (${ph})`,
+                    ).run(...cascadeDocumentIds);
+                }
                 addTrashActivity(db, 'project', entityId, 'restored', `Restored project ${row.name}`, now);
                 break;
             }
@@ -284,26 +316,34 @@ export function restoreFromTrash(
                         'SELECT id, project_id, parent_id, title FROM tasks WHERE id = ? AND deleted_at IS NOT NULL',
                     )
                     .get(entityId) as
-                    { id: string; project_id: string; parent_id: string | null; title: string } | undefined;
+                    { id: string; project_id: string | null; parent_id: string | null; title: string } | undefined;
                 if (!row) throw new Error('Trashed task not found.');
-                const resolvedProjectId = targetProjectId ?? row.project_id;
-                const origProj = db
-                    .prepare('SELECT id FROM projects WHERE id = ? AND deleted_at IS NULL')
-                    .get(resolvedProjectId);
-                if (!origProj) {
-                    throw new Error(
-                        'The task’s project is in Trash or deleted. Choose an active project or restore its project first.',
-                    );
+                let resolvedProjectId: string | null;
+                if (targetProjectId !== undefined) {
+                    if (targetProjectId) assertActiveProject(db, targetProjectId);
+                    resolvedProjectId = targetProjectId;
+                } else {
+                    resolvedProjectId = row.project_id;
+                    if (resolvedProjectId) {
+                        const origProj = db
+                            .prepare('SELECT id FROM projects WHERE id = ? AND deleted_at IS NULL')
+                            .get(resolvedProjectId);
+                        if (!origProj) {
+                            throw new Error(
+                                'The task’s project is in Trash or deleted. Choose an active project, restore without a project, or restore its project first.',
+                            );
+                        }
+                    }
                 }
                 let nextParentId = row.parent_id;
                 if (nextParentId) {
                     const parentRow = db
                         .prepare('SELECT project_id, deleted_at FROM tasks WHERE id = ?')
-                        .get(nextParentId) as { project_id: string; deleted_at: string | null } | undefined;
+                        .get(nextParentId) as { project_id: string | null; deleted_at: string | null } | undefined;
                     if (
                         !parentRow ||
                         parentRow.deleted_at !== null ||
-                        parentRow.project_id !== resolvedProjectId
+                        (parentRow.project_id ?? null) !== (resolvedProjectId ?? null)
                     ) {
                         nextParentId = null;
                     }
@@ -479,16 +519,22 @@ export async function purgeFromTrash(
                     .prepare('SELECT id FROM projects WHERE id = ? AND deleted_at IS NOT NULL')
                     .get(entityId) as { id: string } | undefined;
                 if (!row) throw new Error('Trashed project not found.');
+                // Safely detach any still-active tasks before removing the project row.
+                db.prepare(
+                    'UPDATE tasks SET project_id = NULL, updated_at = ? WHERE project_id = ? AND deleted_at IS NULL',
+                ).run(now, entityId);
                 const projectTasks = db
-                    .prepare('SELECT id FROM tasks WHERE project_id = ?')
+                    .prepare('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NOT NULL')
                     .all(entityId) as Array<{ id: string }>;
                 for (const t of projectTasks) {
                     closeActiveTimerForTask(db, t.id, now);
                     deletePolymorphicArtifacts(db, 'task', t.id);
                 }
                 // Clear parent_id self-references first so ON DELETE RESTRICT does not block deletion
-                db.prepare('UPDATE tasks SET parent_id = NULL WHERE project_id = ?').run(entityId);
-                db.prepare('DELETE FROM tasks WHERE project_id = ?').run(entityId);
+                db.prepare('UPDATE tasks SET parent_id = NULL WHERE project_id = ? AND deleted_at IS NOT NULL').run(
+                    entityId,
+                );
+                db.prepare('DELETE FROM tasks WHERE project_id = ? AND deleted_at IS NOT NULL').run(entityId);
 
                 const deletedNotes = db
                     .prepare(

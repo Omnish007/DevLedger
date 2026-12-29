@@ -4,6 +4,7 @@ import {
     initializeWorkspaceDatabaseCore,
     resolveWorkspaceDatabasePath,
 } from '../../src/main/workspace-database-startup-core.ts';
+import { extractCorruptedFtsTables } from '../../src/main/database/fts-repair.ts';
 
 type FakeDatabase = { id: string; closed: boolean };
 function harness(
@@ -13,6 +14,7 @@ function harness(
         fullIntegrity?: string[];
         validationError?: Error;
         rollbackError?: Error;
+        repairSearchIndexes?: (database: FakeDatabase) => string[];
     } = {},
 ) {
     const opened: FakeDatabase[] = [];
@@ -31,6 +33,7 @@ function harness(
         checkDatabaseIntegrity: (_database: FakeDatabase) =>
             options.integrity?.shift() ?? { quickCheck: 'ok', foreignKeyViolations: 0 },
         fullIntegrityCheck: (_database: FakeDatabase) => options.fullIntegrity?.shift() ?? 'ok',
+        ...(options.repairSearchIndexes ? { repairSearchIndexes: options.repairSearchIndexes } : {}),
         validateWorkspaceObjects: async (_database: FakeDatabase, _directory: string) => {
             if (options.validationError) throw options.validationError;
         },
@@ -149,4 +152,83 @@ test('database initialization and background workers resolve the same workspace 
         resolveWorkspaceDatabasePath('/user-data/northstar'),
         '/user-data/northstar/northstar.sqlite',
     );
+});
+
+test('extractCorruptedFtsTables allows only known derived FTS5 integrity errors', () => {
+    assert.deepEqual(extractCorruptedFtsTables(['fts5: checksum mismatch for table "note_search_trigram"']), [
+        'note_search_trigram',
+    ]);
+    assert.deepEqual(
+        extractCorruptedFtsTables([
+            'fts5: corruption found reading blob 123 from table "note_search_trigram"',
+            'fts5: corrupt structure record for table "note_search"',
+        ]),
+        ['note_search_trigram', 'note_search'],
+    );
+    assert.equal(extractCorruptedFtsTables([]), null);
+    assert.equal(extractCorruptedFtsTables(['fts5: checksum mismatch for table "notes"']), null);
+    assert.equal(
+        extractCorruptedFtsTables([
+            'fts5: checksum mismatch for table "note_search_trigram"',
+            'row 1 missing from index sqlite_autoindex_notes_1',
+        ]),
+        null,
+    );
+});
+
+test('startup repairs derived FTS5-only corruption and re-verifies database health', async () => {
+    const state = harness({
+        integrity: [
+            {
+                quickCheck: 'fts5: checksum mismatch for table "note_search_trigram"',
+                foreignKeyViolations: 0,
+            },
+            { quickCheck: 'ok', foreignKeyViolations: 0 },
+        ],
+        repairSearchIndexes: () => ['note_search_trigram'],
+    });
+    const database = await initializeWorkspaceDatabaseCore(
+        '/data',
+        '/data/northstar.sqlite',
+        state.dependencies,
+    );
+    assert.equal(database.closed, false);
+    assert.ok(
+        state.warnings.some(([message]) =>
+            message.includes('Rebuilt corrupted FTS5 search index(es) during startup: note_search_trigram'),
+        ),
+    );
+
+    const fkBroken = harness({
+        integrity: [
+            {
+                quickCheck: 'fts5: checksum mismatch for table "note_search_trigram"',
+                foreignKeyViolations: 1,
+            },
+        ],
+        repairSearchIndexes: () => {
+            throw new Error('must not run repair when FK violations exist');
+        },
+    });
+    await assert.rejects(
+        initializeWorkspaceDatabaseCore('/data', '/data/northstar.sqlite', fkBroken.dependencies),
+        /Database integrity check failed/,
+    );
+    assert.equal(fkBroken.opened[0]?.closed, true);
+
+    const stillBad = harness({
+        integrity: [
+            {
+                quickCheck: 'fts5: checksum mismatch for table "note_search_trigram"',
+                foreignKeyViolations: 0,
+            },
+            { quickCheck: 'row 1 missing from index sqlite_autoindex_notes_1', foreignKeyViolations: 0 },
+        ],
+        repairSearchIndexes: () => ['note_search_trigram'],
+    });
+    await assert.rejects(
+        initializeWorkspaceDatabaseCore('/data', '/data/northstar.sqlite', stillBad.dependencies),
+        /Database integrity check failed: row 1 missing/,
+    );
+    assert.equal(stillBad.opened[0]?.closed, true);
 });

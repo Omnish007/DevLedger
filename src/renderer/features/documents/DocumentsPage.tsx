@@ -18,7 +18,6 @@ import { PageControls } from '@/components/shared/PageControls';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
 import { SearchFilterInput } from '@/components/shared/SearchFilterInput';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -54,13 +53,13 @@ const statusLabel: Record<DocumentRecord['status'], string> = {
     failed: 'Failed',
     needs_attention: 'Needs attention',
 };
-const statusVariant: Record<DocumentRecord['status'], 'secondary' | 'success' | 'warning' | 'destructive'> = {
-    queued: 'secondary',
-    extracting: 'secondary',
-    ocr_required: 'warning',
-    indexed: 'success',
-    failed: 'destructive',
-    needs_attention: 'warning',
+const statusDot: Record<DocumentRecord['status'], string> = {
+    queued: 'bg-muted-foreground/45',
+    extracting: 'bg-info',
+    ocr_required: 'bg-warning',
+    indexed: 'bg-success',
+    failed: 'bg-danger',
+    needs_attention: 'bg-warning',
 };
 
 const PAGE_SIZE = 40;
@@ -290,10 +289,10 @@ export function DocumentsPage({
                 </Alert>
             )}
 
-            <div className="workspace-surface overflow-x-auto">
+            <div className="settings-group overflow-x-auto">
                 {pageLoading || visible.length > 0 ? (
                     <div className="min-w-[820px]">
-                        <div className="grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_116px] gap-3 border-b border-border bg-surface-subtle px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <div className="grid grid-cols-[minmax(220px,1fr)_140px_84px_124px_104px_116px] gap-3 border-b border-border/70 bg-surface-subtle/35 px-4 py-2 text-[11px] font-medium text-muted-foreground">
                             <span>Document</span>
                             <span>Project</span>
                             <span>Size</span>
@@ -305,26 +304,26 @@ export function DocumentsPage({
                             <div
                                 role="status"
                                 aria-label="Loading documents"
-                                className="divide-y divide-border/60"
+                                className="divide-y divide-border/65"
                             >
                                 {Array.from({ length: 6 }).map((_, index) => (
                                     <div
                                         key={index}
-                                        className="grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_116px] items-center gap-3 px-4 py-3"
+                                        className="grid grid-cols-[minmax(220px,1fr)_140px_84px_124px_104px_116px] items-center gap-3 px-4 py-3"
                                     >
                                         <div className="flex items-center gap-2.5">
-                                            <Skeleton className="size-4 rounded" />
-                                            <Skeleton className="size-4 rounded" />
+                                            <Skeleton className="size-4 rounded-sm" />
+                                            <Skeleton className="size-4 rounded-sm" />
                                             <div className="flex-1 space-y-1">
-                                                <Skeleton className="h-4 w-3/5" />
-                                                <Skeleton className="h-3 w-2/5" />
+                                                <Skeleton className="h-3.5 w-3/5 rounded-sm" />
+                                                <Skeleton className="h-3 w-2/5 rounded-sm" />
                                             </div>
                                         </div>
-                                        <Skeleton className="h-3.5 w-24" />
-                                        <Skeleton className="h-3.5 w-12" />
-                                        <Skeleton className="h-5 w-20 rounded-md" />
-                                        <Skeleton className="h-3.5 w-16" />
-                                        <Skeleton className="ml-auto h-7 w-20" />
+                                        <Skeleton className="h-3 w-24 rounded-sm" />
+                                        <Skeleton className="h-3 w-12 rounded-sm" />
+                                        <Skeleton className="h-3 w-16 rounded-sm" />
+                                        <Skeleton className="h-3 w-16 rounded-sm" />
+                                        <Skeleton className="ml-auto h-7 w-20 rounded-md" />
                                     </div>
                                 ))}
                             </div>
@@ -332,7 +331,7 @@ export function DocumentsPage({
                             visible.map((doc) => (
                                 <div
                                     key={doc.id}
-                                    className="document-row grid grid-cols-[minmax(220px,1fr)_140px_84px_120px_104px_116px] items-center gap-3 border-b border-border px-4 py-2.5 last:border-0"
+                                    className="document-row grid grid-cols-[minmax(220px,1fr)_140px_84px_124px_104px_116px] items-center gap-3 border-b border-border/65 px-4 py-2.5 transition-colors last:border-0 hover:bg-surface-hover/35"
                                 >
                                     <div className="flex min-w-0 items-center gap-2.5">
                                         <Checkbox
@@ -352,17 +351,17 @@ export function DocumentsPage({
                                                 );
                                             }}
                                         />
-                                        <FileText className="size-4 shrink-0 text-muted-foreground" />
+                                        <FileText className="size-3.5 shrink-0 text-muted-foreground/80" />
                                         <div className="min-w-0">
                                             <button
                                                 type="button"
                                                 onClick={() => void openDocument(doc.id)}
                                                 disabled={doc.encrypted && !vaultUnlocked}
-                                                className="max-w-full cursor-pointer truncate rounded-sm text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                                                className="max-w-full cursor-pointer truncate rounded-sm text-left text-[13.5px] font-medium text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
                                             >
                                                 {doc.title}
                                             </button>
-                                            <p className="truncate text-xs text-muted-foreground">
+                                            <p className="truncate text-[11px] text-muted-foreground">
                                                 {doc.originalName} ·{' '}
                                                 {doc.extension.replace('.', '').toUpperCase()}
                                             </p>
@@ -382,33 +381,37 @@ export function DocumentsPage({
                                             {projectNames[doc.projectId] ?? 'Project'}
                                         </button>
                                     ) : (
-                                        <span className="text-xs text-muted-foreground">—</span>
+                                        <span className="text-xs text-muted-foreground/50">—</span>
                                     )}
-                                    <span className="text-xs tabular-nums text-muted-foreground">
+                                    <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
                                         {formatBytes(doc.sizeBytes)}
                                     </span>
-                                    <Badge variant={doc.encrypted ? 'warning' : statusVariant[doc.status]}>
+                                    <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                                        <span
+                                            aria-hidden="true"
+                                            className={`size-1.5 shrink-0 rounded-full ${doc.encrypted ? 'bg-warning' : statusDot[doc.status]}`}
+                                        />
                                         {doc.encrypted ? 'Protected' : statusLabel[doc.status]}
-                                    </Badge>
-                                    <span className="text-xs text-muted-foreground">
+                                    </span>
+                                    <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
                                         {formatDate(doc.createdAt)}
                                     </span>
-                                    <div className="flex items-center justify-end gap-1">
+                                    <div className="flex items-center justify-end gap-0.5">
                                         <Button
                                             type="button"
                                             variant="ghost"
                                             size="sm"
-                                            className="h-8 px-2 text-xs"
+                                            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                                             disabled={doc.encrypted && !vaultUnlocked}
                                             onClick={() => void openDocument(doc.id)}
                                         >
-                                            Open <ArrowUpRight className="size-3.5" />
+                                            Open <ArrowUpRight className="size-3" />
                                         </Button>
                                         <Button
                                             type="button"
                                             variant="ghost"
                                             size="icon"
-                                            className="size-8 text-muted-foreground hover:text-danger"
+                                            className="size-7 text-muted-foreground hover:text-danger-foreground"
                                             aria-label={`Move ${doc.title} to trash`}
                                             title="Move to trash"
                                             onClick={() => void removeDocument(doc)}

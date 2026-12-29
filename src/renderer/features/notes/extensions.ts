@@ -21,6 +21,7 @@ import {
 } from './mention-suggestions';
 import { CalloutExtension } from './callout-extension';
 import { DevLedgerCodeBlock } from './code-block-extension';
+import { createTableCellNodeView } from './note-table-cell-view';
 import { SecretBlockExtension } from './secret-block-extension';
 import { createSlashCommandsExtension, type SlashCommandsExtensionOptions } from './slash-commands';
 import { TaskItemNodeView, type DevLedgerTaskItemOptions } from './TaskItemNodeView';
@@ -381,11 +382,17 @@ export function createNoteExtensions(
         addAttributes() {
             return { ...this.parent?.(), colWidthPct: colWidthPctAttr };
         },
+        addNodeView() {
+            return createTableCellNodeView('td');
+        },
     });
 
     const customTableHeader = TableHeader.extend({
         addAttributes() {
             return { ...this.parent?.(), colWidthPct: colWidthPctAttr };
+        },
+        addNodeView() {
+            return createTableCellNodeView('th');
         },
     });
 
@@ -405,7 +412,10 @@ export function createNoteExtensions(
                         const height = Number(attributes['rowHeight']);
                         if (!Number.isFinite(height) || height < 32 || height > 480) return {};
                         const rounded = Math.round(height);
-                        return { 'data-row-height': String(rounded), style: `height: ${rounded}px` };
+                        return {
+                            'data-row-height': String(rounded),
+                            style: `height: ${rounded}px; --note-row-h: ${rounded}px`,
+                        };
                     },
                 },
             };

@@ -40,6 +40,7 @@ let workspaceService: ReturnType<typeof registerIpcHandlers>['workspace'] | null
 let documentStorage: ReturnType<typeof registerIpcHandlers>['documents'] | null = null;
 let backgroundJobs: ReturnType<typeof registerIpcHandlers>['jobs'] | null = null;
 let secretBlocksService: ReturnType<typeof registerIpcHandlers>['secretBlocks'] | null = null;
+let mcpService: ReturnType<typeof registerIpcHandlers>['mcp'] | null = null;
 let isShuttingDown = false;
 let automaticBackups: AutomaticBackupManager | null = null;
 let shutdownAfterBackup = false;
@@ -152,6 +153,7 @@ async function initialize(): Promise<void> {
     documentStorage = services.documents;
     backgroundJobs = services.jobs;
     secretBlocksService = services.secretBlocks;
+    mcpService = services.mcp;
     backupJobScheduler = new AutomaticBackupJobScheduler(services.jobs);
     if (!database) throw new Error('Database unavailable after initialization.');
     reminderDelivery = new ReminderDeliveryController(
@@ -282,6 +284,8 @@ app.on('before-quit', (event) => {
                 vaultService?.lock();
                 secretBlocksService?.dispose();
                 secretBlocksService = null;
+                await mcpService?.dispose();
+                mcpService = null;
                 await documentStorage?.cleanupDecryptedTemporaryFiles();
                 reminderDelivery?.stop();
                 if (reminderInterval) clearInterval(reminderInterval);

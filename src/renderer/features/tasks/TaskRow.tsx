@@ -24,7 +24,6 @@ import type {
     TaskStatus,
     WorkspaceNavigationTarget,
 } from '@shared/contracts';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -95,7 +94,7 @@ export function TaskRow({
 
     return (
         <div
-            className={`task-row group grid h-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-border/65 px-3 @[680px]:grid-cols-[minmax(180px,1.5fr)_116px_132px_78px_98px_98px] @[680px]:gap-2.5 @[680px]:px-4 ${contextOnly ? 'bg-surface-subtle/40 opacity-80' : ''} ${isRunning ? 'bg-primary/[0.04]' : ''}`}
+            className={`task-row group grid h-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-border/65 px-3 transition-colors hover:bg-surface-hover/35 @[680px]:grid-cols-[minmax(180px,1.5fr)_116px_132px_78px_98px_98px] @[680px]:gap-2.5 @[680px]:px-4 ${contextOnly ? 'bg-surface-subtle/35 opacity-80' : ''} ${isRunning ? 'bg-primary/[0.04]' : ''}`}
         >
             <div className="flex min-w-0 items-center gap-2">
                 {onToggleSelect && (
@@ -123,7 +122,7 @@ export function TaskRow({
                 )}
                 <button
                     type="button"
-                    className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={isCompleted ? 'Reopen task' : 'Complete task'}
                     onClick={() => onStatusChange(task.id, isCompleted ? 'not_started' : 'completed')}
                 >
@@ -146,14 +145,14 @@ export function TaskRow({
                         <button
                             type="button"
                             onClick={() => onInspect(task.id)}
-                            className={`inline-flex min-h-6 max-w-full cursor-pointer items-center truncate rounded-sm text-left text-sm font-medium transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isCompleted ? 'text-muted-foreground line-through' : ''}`}
+                            className={`inline-flex min-h-6 max-w-full cursor-pointer items-center truncate rounded-sm text-left text-[13.5px] font-medium transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isCompleted ? 'text-muted-foreground line-through' : 'text-foreground'}`}
                         >
                             {task.title}
                         </button>
                         {hasChildren && (
                             <button
                                 type="button"
-                                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${task.title}`}
                                 title={collapsed ? 'Show subtasks' : 'Hide subtasks'}
                                 onClick={() => onToggleCollapse(task.id)}
@@ -166,25 +165,27 @@ export function TaskRow({
                             </button>
                         )}
                         {isRunning && (
-                            <Badge variant="info" className="shrink-0">
+                            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-info-foreground">
+                                <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
                                 Running
-                            </Badge>
+                            </span>
                         )}
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5 overflow-hidden text-xs text-muted-foreground">
+                    <div className="mt-0.5 flex items-center gap-2 overflow-hidden text-[11.5px] text-muted-foreground">
                         {relations?.waitingContactName ? (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-info-subtle px-1.5 py-0.5 text-xs font-medium text-info-foreground">
+                            <span className="inline-flex shrink-0 items-center gap-1 text-info-foreground">
                                 <UserRound className="size-3" />
                                 Waiting: {relations.waitingContactName}
                             </span>
                         ) : relations?.activeBlockerReason ? (
-                            <span className="inline-flex max-w-[200px] shrink-0 items-center gap-1 truncate rounded bg-warning-subtle px-1.5 py-0.5 text-xs font-medium text-warning-foreground">
+                            <span className="inline-flex max-w-[220px] shrink-0 items-center gap-1 truncate text-warning-foreground">
+                                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
                                 Blocked: {relations.activeBlockerReason}
                             </span>
                         ) : null}
                         {(relations?.dependsOnOpen ?? 0) > 0 && (
-                            <span className="inline-flex max-w-[180px] shrink-0 items-center gap-1 rounded border border-border/80 bg-surface-subtle px-1.5 py-0.5 text-xs text-muted-foreground">
-                                <GitBranch className="size-3 shrink-0" />
+                            <span className="inline-flex max-w-[180px] shrink-0 items-center gap-1">
+                                <GitBranch className="size-3 shrink-0 opacity-75" />
                                 <span className="truncate">
                                     {relations!.dependsOnOpen === 1 && relations!.firstPrereqTitle
                                         ? `After ${relations!.firstPrereqTitle}`
@@ -193,20 +194,22 @@ export function TaskRow({
                             </span>
                         )}
                         {(relations?.blocksCount ?? 0) > 0 && (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-surface-subtle px-1.5 py-0.5 text-xs text-muted-foreground">
+                            <span className="shrink-0 tabular-nums">
                                 Unlocks {relations!.blocksCount}
                             </span>
                         )}
                         {(relations?.linkCount ?? 0) > 0 && (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-surface-subtle px-1.5 py-0.5 text-xs text-muted-foreground">
-                                <Link2 className="size-3" />
+                            <span className="inline-flex shrink-0 items-center gap-0.5 tabular-nums">
+                                <Link2 className="size-3 opacity-75" />
                                 {relations!.linkCount}
                             </span>
                         )}
                         {task.description && <span className="min-w-0 truncate">{task.description}</span>}
-                        {task.parentId && <span className="shrink-0">· Subtask</span>}
+                        {task.parentId && <span className="shrink-0">Subtask</span>}
                         {task.estimateMinutes !== null && (
-                            <span className="shrink-0 tabular-nums">· {task.estimateMinutes}m</span>
+                            <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                                {task.estimateMinutes}m
+                            </span>
                         )}
                         <span className="shrink-0 capitalize @[680px]:hidden">
                             {hasMetaLine ? '· ' : ''}
@@ -217,13 +220,17 @@ export function TaskRow({
             </div>
 
             <div className="hidden min-w-0 @[680px]:block">
-                <button
-                    type="button"
-                    onClick={() => onNavigateTarget({ view: 'projects', recordId: task.projectId })}
-                    className="inline-flex min-h-6 max-w-full cursor-pointer items-center rounded-md bg-surface-subtle/90 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                    <span className="truncate">{projectName}</span>
-                </button>
+                {task.projectId ? (
+                    <button
+                        type="button"
+                        onClick={() => onNavigateTarget({ view: 'projects', recordId: task.projectId! })}
+                        className="inline-flex min-h-6 max-w-full cursor-pointer items-center truncate rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                        <span className="truncate">{projectName}</span>
+                    </button>
+                ) : (
+                    <span className="truncate text-xs text-muted-foreground/65">No project</span>
+                )}
             </div>
 
             <div className="task-status-cell hidden @[680px]:block">
@@ -231,7 +238,7 @@ export function TaskRow({
                     <SelectTrigger
                         aria-label={`Status for ${task.title}`}
                         size="sm"
-                        className="h-8 w-full whitespace-nowrap border-border/75 bg-surface-subtle/50 px-2.5 text-xs font-medium shadow-none hover:border-border hover:bg-surface-subtle"
+                        className="h-7 w-full whitespace-nowrap border-transparent bg-transparent px-2 text-xs font-medium shadow-none hover:border-border/75 hover:bg-surface-subtle/60 focus:border-border"
                     >
                         <SelectValue />
                     </SelectTrigger>
@@ -252,12 +259,14 @@ export function TaskRow({
 
             <div className="task-priority-cell hidden items-center gap-1.5 text-xs capitalize @[680px]:flex">
                 <span
-                    className={`size-2 rounded-full ${TASK_PRIORITY_TONE[task.priority]}`}
+                    className={`size-1.5 rounded-full ${TASK_PRIORITY_TONE[task.priority]}`}
                     aria-hidden="true"
                 />
                 <span
                     className={
-                        task.priority === 'urgent' ? 'font-medium text-danger' : 'text-muted-foreground'
+                        task.priority === 'urgent'
+                            ? 'font-medium text-danger-foreground'
+                            : 'text-muted-foreground'
                     }
                 >
                     {task.priority}
@@ -265,15 +274,15 @@ export function TaskRow({
             </div>
 
             <div
-                className={`task-due-cell hidden items-center gap-1.5 text-xs tabular-nums @[680px]:flex ${overdue ? 'font-medium text-danger' : 'text-muted-foreground'}`}
+                className={`task-due-cell hidden items-center gap-1.5 text-[11.5px] tabular-nums @[680px]:flex ${overdue ? 'font-medium text-danger-foreground' : 'text-muted-foreground'}`}
             >
                 {rawDue ? (
                     <>
-                        <CalendarClock className="size-3.5 shrink-0 opacity-80" />
+                        <CalendarClock className="size-3 shrink-0 opacity-75" />
                         <span>{formatDate(rawDue)}</span>
                     </>
                 ) : (
-                    <span className="opacity-50">—</span>
+                    <span className="opacity-45">—</span>
                 )}
             </div>
 
@@ -281,7 +290,7 @@ export function TaskRow({
                 <Button
                     size="icon"
                     variant="ghost"
-                    className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                    className="size-7 text-muted-foreground opacity-65 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                     aria-label={`Edit ${task.title}`}
                     onClick={() => onEdit(task)}
                 >
@@ -291,7 +300,7 @@ export function TaskRow({
                     <Button
                         size="icon"
                         variant="secondary"
-                        className="size-8"
+                        className="size-7"
                         aria-label={`Stop timer for ${task.title}`}
                         title="Stop timer"
                         disabled={busy}
@@ -303,7 +312,7 @@ export function TaskRow({
                     <Button
                         size="icon"
                         variant="ghost"
-                        className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                        className="size-7 text-muted-foreground opacity-65 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                         aria-label={`Start timer for ${task.title}`}
                         title="Start timer"
                         disabled={
@@ -317,7 +326,7 @@ export function TaskRow({
                 <Button
                     size="icon"
                     variant="ghost"
-                    className="size-8 text-muted-foreground opacity-75 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                    className="size-7 text-muted-foreground opacity-65 transition-opacity hover:text-danger-foreground focus-visible:opacity-100 group-hover:opacity-100"
                     aria-label={`Move ${task.title} to trash`}
                     disabled={busy}
                     onClick={() => onDelete(task)}

@@ -18,10 +18,16 @@ export function hasControlCharacters(value: string): boolean {
 
 const OUTER_PUNCTUATION_RE = /^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g;
 const SEARCH_STOPWORDS = new Set(
-    'a an and are as at be by can did do does for from how in is it its of on or our that the this to was we were what when where which who why with'.split(
-        ' ',
-    ),
+    (
+        'a about after all also an and are as at be because been before between both by can could did do does ' +
+        'each find for from get had has have how in into is it its just like make more must need not of on only ' +
+        'or other our out over should some still such tell than that the their them then there these they thing ' +
+        'this to using want was we were what when where which who why will with would your'
+    ).split(' '),
 );
+
+/** Known structured search operators handled by `parseSearchQuery`; developer colons (error:502, port:5432) stay literal text. */
+const KNOWN_FILTER_PREFIX_RE = /^(?:p|type|is|after|before|folder|archived):/i;
 
 export function normalizeSearchTerms(query: string): string[] {
     return query
@@ -32,32 +38,52 @@ export function normalizeSearchTerms(query: string): string[] {
         .slice(0, 12);
 }
 
+function extractExactPhrases(query: string): string[] {
+    const phrases: string[] = [];
+    const re = /"([^"]{2,120})"/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(query)) !== null) {
+        const clean = stripControlCharacters(match[1]!).replace(/\s+/g, ' ').trim();
+        if (clean.length >= 2) phrases.push(clean);
+        if (phrases.length >= 4) break;
+    }
+    return phrases;
+}
+
+function quoteFtsPrefix(term: string): string {
+    const escaped = term.replaceAll('"', '""');
+    return term.length <= 2 ? `"${escaped}"` : `"${escaped}"*`;
+}
+
 export function safeFtsQuery(query: string): string {
-    return normalizeSearchTerms(query)
-        .map((term) => `"${term.replaceAll('"', '""')}"*`)
-        .join(' AND ');
+    return normalizeSearchTerms(query).map(quoteFtsPrefix).join(' AND ');
 }
 
 export interface LexicalQueryPlan {
     strictFts: string;
     contentFts: string;
     relaxedFts: string;
+    phraseFts: string;
     contentTokens: string[];
+    phrases: string[];
     hasUnknownOperator: boolean;
 }
 
 export function buildLexicalQueryPlan(query: string): LexicalQueryPlan {
+    const phrases = extractExactPhrases(query);
     const rawTerms = normalizeSearchTerms(query);
-    const hasUnknownOperator = rawTerms.some(
-        (term) => /^[a-z][a-z0-9_-]{0,14}:[^\s/\\]+$/i.test(term) && !/^(?:https?|mailto):/i.test(term),
-    );
-    const strictFts = rawTerms.map((term) => `"${term.replaceAll('"', '""')}"*`).join(' AND ');
+    // Only flag malformed known filter operators so developer literals (error:502, port:5432, node:crypto) keep recall.
+    const hasUnknownOperator = rawTerms.some((term) => KNOWN_FILTER_PREFIX_RE.test(term));
+    const strictFts = rawTerms.map(quoteFtsPrefix).join(' AND ');
+    const phraseFts = phrases.map((p) => `"${p.replaceAll('"', '""')}"`).join(' AND ');
     if (!rawTerms.length || hasUnknownOperator) {
         return {
             strictFts,
             contentFts: strictFts,
             relaxedFts: '',
+            phraseFts,
             contentTokens: rawTerms,
+            phrases,
             hasUnknownOperator,
         };
     }
@@ -71,12 +97,13 @@ export function buildLexicalQueryPlan(query: string): LexicalQueryPlan {
     const contentTokens = [
         ...new Set((filtered.length ? filtered : subTokens).map((t) => t.toLowerCase())),
     ].slice(0, 12);
-    const toQuoted = (token: string) => `"${token.replaceAll('"', '""')}"*`;
     return {
         strictFts,
-        contentFts: contentTokens.map(toQuoted).join(' AND '),
-        relaxedFts: contentTokens.map(toQuoted).join(' OR '),
+        contentFts: contentTokens.map(quoteFtsPrefix).join(' AND '),
+        relaxedFts: contentTokens.map(quoteFtsPrefix).join(' OR '),
+        phraseFts,
         contentTokens,
+        phrases,
         hasUnknownOperator: false,
     };
 }

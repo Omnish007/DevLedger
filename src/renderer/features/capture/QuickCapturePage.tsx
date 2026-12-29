@@ -118,7 +118,7 @@ export function QuickCapturePage({ onSave, onSaveTask }: Props) {
             <div className="flex min-h-full items-center justify-center">
                 <form
                     onSubmit={(e) => void submit(e)}
-                    className="mx-auto w-full max-w-md space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm"
+                    className="settings-group mx-auto w-full max-w-md space-y-3.5 p-5"
                 >
                     <div className="flex items-center justify-between gap-2">
                         <div>

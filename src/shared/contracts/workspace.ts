@@ -48,6 +48,10 @@ export interface ProjectRecord {
     description: string;
     type: ProjectType;
     status: ProjectStatus;
+    slug?: string | null | undefined;
+    aliases?: string[] | undefined;
+    cloudMcpAllowed?: boolean | undefined;
+    repoPath?: string | null | undefined;
     createdAt: string;
     updatedAt: string;
     taskCount: number;
@@ -68,8 +72,19 @@ export interface ProtectedNoteRecord {
 export interface NoteRecord {
     id: string;
     projectId: string | null;
+    folderId?: string | null | undefined;
     title: string;
     content: string;
+    contentVersion?: number | undefined;
+    isPinned?: boolean | undefined;
+    sortOrder?: number | null | undefined;
+    aiSummary?: string | undefined;
+    aiKeyFacts?: string[] | undefined;
+    aiSearchTerms?: string[] | undefined;
+    lifecycleStatus?:
+        'active' | 'proposed' | 'accepted' | 'superseded' | 'deprecated' | 'resolved' | undefined;
+    supersededById?: string | null | undefined;
+    metaStale?: boolean | undefined;
     createdAt: string;
     updatedAt: string;
     locked: boolean;
@@ -78,7 +93,7 @@ export interface NoteRecord {
 
 export interface TaskRecord {
     id: string;
-    projectId: string;
+    projectId: string | null;
     parentId: string | null;
     title: string;
     description: string;
@@ -174,6 +189,14 @@ export interface SearchResult {
     excerpt: string;
     projectId: string | null;
     updatedAt: string;
+    archived?: boolean | undefined;
+    folderPath?: string | null | undefined;
+    summary?: string | undefined;
+    keyFacts?: string[] | undefined;
+    lifecycleStatus?: string | undefined;
+    supersededById?: string | null | undefined;
+    metaStale?: boolean | undefined;
+    linkedHints?: string[] | undefined;
 }
 
 export interface ActiveTimerRecord {
@@ -228,7 +251,7 @@ export interface DashboardChecklistItem {
 export interface DashboardActiveTimerDetail {
     taskId: string;
     taskTitle: string;
-    projectId: string;
+    projectId: string | null;
     startedAt: string;
     recoveryRequired: boolean;
 }
@@ -253,16 +276,30 @@ export interface DashboardSummary {
     recentActivity: ActivityRecord[];
 }
 
+export interface NoteInput {
+    projectId?: string | null | undefined;
+    folderId?: string | null | undefined;
+    title: string;
+    content: string;
+    isPinned?: boolean | undefined;
+    expectedVersion?: number | undefined;
+    aiSummary?: string | undefined;
+    aiKeyFacts?: string[] | undefined;
+    aiSearchTerms?: string[] | undefined;
+    lifecycleStatus?:
+        'active' | 'proposed' | 'accepted' | 'superseded' | 'deprecated' | 'resolved' | undefined;
+    supersededById?: string | null | undefined;
+    explicitlyRemovedSecretIds?: string[] | undefined;
+}
+
 export interface ProjectInput {
     name: string;
     description?: string | undefined;
     type: ProjectType;
-}
-
-export interface NoteInput {
-    projectId?: string | null | undefined;
-    title: string;
-    content: string;
+    slug?: string | null | undefined;
+    aliases?: string[] | undefined;
+    cloudMcpAllowed?: boolean | undefined;
+    repoPath?: string | null | undefined;
 }
 
 export interface TaskInput {
@@ -278,9 +315,12 @@ export interface TaskInput {
 
 export interface SearchInput {
     query: string;
+    queries?: string[] | undefined;
     projectId?: string | null | undefined;
     types?: Array<SearchResult['type']> | undefined;
     limit?: number | undefined;
+    includeArchived?: boolean | undefined;
+    timeZone?: string | undefined;
 }
 
 export interface ImportResult {

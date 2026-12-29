@@ -1,4 +1,21 @@
 import type {
+    AutoCaptureInput,
+    AutoCaptureResult,
+    McpAutonomyMode,
+    McpClientCreateInput,
+    McpClientCreateResult,
+    McpClientRecord,
+    McpGatewayStatus,
+    McpPendingApprovalRecord,
+    McpScope,
+    McpSecretMode,
+    McpToolProfile,
+    NoteFolderRecord,
+    NoteMemoryCard,
+    NoteVersionRecord,
+    SearchV2Response,
+} from './mcp.ts';
+import type {
     AiSummary,
     BackupCreationResult,
     OllamaStatus,
@@ -11,6 +28,8 @@ import type {
     EntityType,
     PageRequest,
     PageResult,
+    ProjectDeleteMode,
+    ProjectDeleteResult,
     ProjectStatus,
     RecordSummary,
     TaskStatus,
@@ -83,6 +102,7 @@ export interface DevLedgerApi {
         ): Promise<ProjectRecord>;
         archive(id: string): Promise<void>;
         restore(id: string): Promise<ProjectRecord>;
+        remove(id: string, mode?: ProjectDeleteMode): Promise<ProjectDeleteResult>;
         export(id: string): Promise<string | null>;
         import(): Promise<ProjectImportResult | null>;
     };
@@ -99,6 +119,14 @@ export interface DevLedgerApi {
         create(input: NoteInput): Promise<NoteRecord>;
         update(id: string, input: Partial<NoteInput>): Promise<NoteRecord>;
         remove(id: string): Promise<void>;
+        move(
+            id: string,
+            target: { projectId?: string | null | undefined; folderId?: string | null | undefined },
+        ): Promise<NoteRecord>;
+        pin(id: string, pinned: boolean): Promise<NoteRecord>;
+        setMemoryCard(id: string, card: NoteMemoryCard): Promise<NoteRecord>;
+        listVersions(id: string, limit?: number): Promise<NoteVersionRecord[]>;
+        restoreVersion(id: string, version: number): Promise<NoteRecord>;
         secrets: {
             list(noteId: string): Promise<SecretBlockSummary[]>;
             create(input: {
@@ -119,7 +147,26 @@ export interface DevLedgerApi {
             copy(blockId: string): Promise<SecretCopyResult>;
             remove(blockId: string): Promise<void>;
             renderMarkdown(noteId: string, markdown: string): Promise<string>;
+            envExample(blockId: string): Promise<string>;
         };
+    };
+    folders: {
+        list(projectId?: string | null): Promise<NoteFolderRecord[]>;
+        create(input: {
+            projectId?: string | null | undefined;
+            parentId?: string | null | undefined;
+            name: string;
+        }): Promise<NoteFolderRecord>;
+        rename(id: string, name: string): Promise<NoteFolderRecord>;
+        move(
+            id: string,
+            target: { projectId?: string | null | undefined; parentId?: string | null | undefined },
+        ): Promise<NoteFolderRecord>;
+        remove(
+            id: string,
+            mode?: 'reparent_notes' | 'trash_notes',
+        ): Promise<{ movedNotes: number; deletedFolders: number }>;
+        ensureDefaults(projectId: string): Promise<NoteFolderRecord[]>;
     };
     templates: {
         list(): Promise<NoteTemplateRecord[]>;
@@ -167,7 +214,37 @@ export interface DevLedgerApi {
         purge(entityType: EntityType, entityId: string): Promise<void>;
         empty(): Promise<{ purgedCount: number }>;
     };
-    search: { query(input: SearchInput): Promise<SearchResult[]> };
+    search: {
+        query(input: SearchInput): Promise<SearchResult[]>;
+        queryV2(input: SearchInput): Promise<SearchV2Response<SearchResult>>;
+    };
+    mcp: {
+        status(): Promise<McpGatewayStatus>;
+        setPaused(paused: boolean): Promise<McpGatewayStatus>;
+        startHttp(port?: number): Promise<McpGatewayStatus>;
+        stopHttp(): Promise<McpGatewayStatus>;
+        listClients(): Promise<McpClientRecord[]>;
+        createClient(input: McpClientCreateInput): Promise<McpClientCreateResult>;
+        updateClient(
+            id: string,
+            patch: {
+                enabled?: boolean | undefined;
+                scopes?: McpScope[] | undefined;
+                projectIds?: string[] | null | undefined;
+                secretMode?: McpSecretMode | undefined;
+                autonomyMode?: McpAutonomyMode | undefined;
+                toolProfile?: McpToolProfile | undefined;
+            },
+        ): Promise<McpClientRecord>;
+        revokeClient(id: string): Promise<void>;
+        listApprovals(): Promise<McpPendingApprovalRecord[]>;
+        resolveApproval(id: string, decision: 'approved' | 'denied'): Promise<McpPendingApprovalRecord>;
+        buildContextPack(
+            projectId: string,
+            format?: 'markdown' | 'agents_md' | 'chatgpt_prompt',
+        ): Promise<{ content: string; redactedCount: number }>;
+        autoCapture(input: AutoCaptureInput): Promise<AutoCaptureResult>;
+    };
     ai: {
         status(): Promise<OllamaStatus>;
         summarize(query: string, projectId?: string | null): Promise<AiSummary>;

@@ -72,9 +72,9 @@ export function DashboardPage({
         .filter((id) => !knownProjectIds.has(id));
     const { projectNames: resolvedProjectNames } = useProjectNames(missingProjectIds);
     const projectName = (projectId: string | null) =>
-        (projectId
-            ? (projects.find((p) => p.id === projectId)?.name ?? resolvedProjectNames[projectId])
-            : undefined) ?? 'Project';
+        projectId
+            ? (projects.find((p) => p.id === projectId)?.name ?? resolvedProjectNames[projectId] ?? 'Project')
+            : 'No project';
     const activeProjectCount = summary?.activeProjects ?? active.length;
 
     const storySubtitle = loading
@@ -132,13 +132,13 @@ export function DashboardPage({
     ];
 
     return (
-        <div className="workspace-page page-overview mx-auto space-y-5">
+        <div className="workspace-page page-overview mx-auto space-y-6">
             <PageHeader
                 eyebrow={todayLabel}
                 title="Overview"
                 description={storySubtitle}
                 actions={
-                    <Button size="sm" variant="outline" onClick={() => onNavigate('tasks')}>
+                    <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => onNavigate('tasks')}>
                         Open Tasks
                     </Button>
                 }

@@ -2,11 +2,117 @@ import { findParentNodeClosestToPos, type Editor } from '@tiptap/core';
 
 export function resolveCellDocPos(editor: Editor, cellEl: HTMLTableCellElement): number | null {
     try {
-        const rawPos = editor.view.posAtDOM(cellEl, 0);
-        return Math.max(1, Math.min(editor.state.doc.content.size, rawPos + 1));
+        const innerTarget = cellEl.querySelector(':scope > .note-cell-clip') ?? cellEl;
+        const rawPos = editor.view.posAtDOM(innerTarget, 0);
+        const clamped = Math.max(0, Math.min(editor.state.doc.content.size, rawPos));
+        const $pos = editor.state.doc.resolve(clamped);
+        // Find the first text position inside the cell when it begins with a paragraph/textblock,
+        // or return the safe clamped inner position for block-only cells (lists, code blocks, etc.).
+        if ($pos.nodeAfter?.isTextblock) {
+            return Math.min(editor.state.doc.content.size, clamped + 1);
+        }
+        return Math.max(1, Math.min(editor.state.doc.content.size, clamped));
     } catch {
         return null;
     }
+}
+
+export function resolveCellNodePos(editor: Editor, cellEl: HTMLTableCellElement): number | null {
+    const insidePos = resolveCellDocPos(editor, cellEl);
+    if (insidePos === null) return null;
+    try {
+        const $pos = editor.state.doc.resolve(insidePos);
+        const cellMatch = findParentNodeClosestToPos(
+            $pos,
+            (node) => node.type.name === 'tableCell' || node.type.name === 'tableHeader',
+        );
+        return cellMatch ? cellMatch.pos : null;
+    } catch {
+        return null;
+    }
+}
+
+export function resolveRowSelectionBounds(
+    editor: Editor,
+    rowEl: HTMLTableRowElement,
+): { anchorCell: number; headCell: number } | null {
+    const firstCell = rowEl.cells[0];
+    if (!firstCell) return null;
+    const insidePos = resolveCellDocPos(editor, firstCell);
+    if (insidePos === null) return null;
+    const rowMatch = findParentNodeClosestToPos(
+        editor.state.doc.resolve(insidePos),
+        (node) => node.type.name === 'tableRow',
+    );
+    if (!rowMatch || rowMatch.node.childCount === 0) return null;
+
+    let firstCellPos: number | null = null;
+    let lastCellPos: number | null = null;
+    rowMatch.node.forEach((_cellNode, offset) => {
+        const pos = rowMatch.start + offset;
+        if (firstCellPos === null) firstCellPos = pos;
+        lastCellPos = pos;
+    });
+    if (firstCellPos === null || lastCellPos === null) return null;
+    return { anchorCell: firstCellPos, headCell: lastCellPos };
+}
+
+export function resolveColSelectionBounds(
+    editor: Editor,
+    cellEl: HTMLTableCellElement,
+    colIndex: number,
+): { anchorCell: number; headCell: number } | null {
+    const insidePos = resolveCellDocPos(editor, cellEl);
+    if (insidePos === null) return null;
+    const tableMatch = findParentNodeClosestToPos(
+        editor.state.doc.resolve(insidePos),
+        (node) => node.type.name === 'table',
+    );
+    if (!tableMatch) return null;
+
+    const rowspans = new Map<number, number>();
+    let firstCellPos: number | null = null;
+    let lastCellPos: number | null = null;
+
+    tableMatch.node.forEach((rowNode, rowOffset) => {
+        let col = 0;
+        rowNode.forEach((cellNode, cellOffset) => {
+            while ((rowspans.get(col) ?? 0) > 0) {
+                rowspans.set(col, (rowspans.get(col) ?? 1) - 1);
+                col += 1;
+            }
+            const colspan = Math.max(1, Number(cellNode.attrs['colspan'] ?? 1));
+            const rowspan = Math.max(1, Number(cellNode.attrs['rowspan'] ?? 1));
+            if (colIndex >= col && colIndex < col + colspan) {
+                const pos = tableMatch.start + rowOffset + 1 + cellOffset;
+                if (firstCellPos === null) firstCellPos = pos;
+                lastCellPos = pos;
+            }
+            if (rowspan > 1) {
+                for (let s = 0; s < colspan; s++) {
+                    rowspans.set(col + s, rowspan - 1);
+                }
+            }
+            col += colspan;
+        });
+        for (const [slot, rem] of rowspans.entries()) {
+            if (rem > 0 && slot >= col) rowspans.set(slot, rem - 1);
+        }
+    });
+
+    if (firstCellPos === null || lastCellPos === null) return null;
+    return { anchorCell: firstCellPos, headCell: lastCellPos };
+}
+
+export function isCellInsideCurrentSelection(editor: Editor, cellEl: HTMLTableCellElement): boolean {
+    const cellNodePos = resolveCellNodePos(editor, cellEl);
+    if (cellNodePos === null) return false;
+    const cellNode = editor.state.doc.nodeAt(cellNodePos);
+    if (!cellNode) return false;
+    const cellEnd = cellNodePos + cellNode.nodeSize;
+    return editor.state.selection.ranges.some(
+        (range) => range.$from.pos >= cellNodePos && range.$to.pos <= cellEnd,
+    );
 }
 
 export function readDomColumnPcts(tableEl: HTMLTableElement): number[] {

@@ -8,14 +8,20 @@ test('all schema migrations execute and FTS5 triggers maintain searchable record
     try {
         db.exec('PRAGMA foreign_keys = ON');
         for (const migration of MIGRATIONS) {
-            db.exec('BEGIN IMMEDIATE');
+            const disableFk = 'disableForeignKeys' in migration && migration.disableForeignKeys === true;
+            if (disableFk) db.exec('PRAGMA foreign_keys = OFF');
             try {
-                db.exec(migration.sql);
-                db.exec(`PRAGMA user_version = ${migration.version}`);
-                db.exec('COMMIT');
-            } catch (error) {
-                db.exec('ROLLBACK');
-                throw error;
+                db.exec('BEGIN IMMEDIATE');
+                try {
+                    db.exec(migration.sql);
+                    db.exec(`PRAGMA user_version = ${migration.version}`);
+                    db.exec('COMMIT');
+                } catch (error) {
+                    db.exec('ROLLBACK');
+                    throw error;
+                }
+            } finally {
+                if (disableFk) db.exec('PRAGMA foreign_keys = ON');
             }
         }
         assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, CURRENT_SCHEMA_VERSION);

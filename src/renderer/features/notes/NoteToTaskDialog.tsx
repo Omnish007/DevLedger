@@ -112,7 +112,7 @@ export function NoteToTaskDialog({ draft, onClose, onOpenTask }: NoteToTaskDialo
             toast.success(`Created task "${result.task.title}"`, {
                 action: {
                     label: 'Open task',
-                    onClick: () => onOpenTask(result.task.id, result.task.projectId),
+                    onClick: () => onOpenTask(result.task.id, result.task.projectId ?? projectId),
                 },
             });
         } catch (caught) {

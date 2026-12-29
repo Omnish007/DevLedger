@@ -1,5 +1,14 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, FileText, FolderKanban, ListTodo, Network, NotebookPen, Users } from 'lucide-react';
+import {
+    ArrowUpRight,
+    FileText,
+    FolderKanban,
+    ListTodo,
+    Network,
+    NotebookPen,
+    Trash2,
+    Users,
+} from 'lucide-react';
 import type {
     ContactRecord,
     DocumentRecord,
@@ -17,7 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RecordConnectionsPanel } from '@/components/shared/RecordConnectionsPanel';
 import { formatDate, friendlyError } from '@/lib/utils';
-import { TASK_STATUS_LABEL, TASK_STATUS_VARIANT } from '@/features/tasks/task-metadata';
+import { TASK_STATUS_DOT, TASK_STATUS_LABEL } from '@/features/tasks/task-metadata';
 
 const ProjectKnowledgeGraph = lazy(() =>
     import('./ProjectKnowledgeGraph').then((m) => ({ default: m.ProjectKnowledgeGraph })),
@@ -27,6 +36,7 @@ interface ProjectDetailSheetProps {
     project: ProjectRecord | null;
     onClose: () => void;
     onStatusChange: (id: string, status: ProjectStatus) => Promise<void>;
+    onDelete?: (project: ProjectRecord) => void;
     onNavigate: (target: WorkspaceNavigationTarget) => void;
 }
 
@@ -34,6 +44,7 @@ export function ProjectDetailSheet({
     project,
     onClose,
     onStatusChange,
+    onDelete,
     onNavigate,
 }: ProjectDetailSheetProps) {
     const [tab, setTab] = useState<'tasks' | 'notes' | 'documents' | 'contacts' | 'links' | 'graph'>('tasks');
@@ -117,19 +128,34 @@ export function ProjectDetailSheet({
                                     <strong className="text-foreground">{project.noteCount}</strong> notes
                                 </span>
                             </div>
-                            <NativeSelect
-                                value={project.status}
-                                aria-label="Project status"
-                                onChange={(e) =>
-                                    void onStatusChange(project.id, e.target.value as ProjectStatus)
-                                }
-                                className="h-8 w-36 text-xs"
-                            >
-                                <NativeSelectOption value="active">Active</NativeSelectOption>
-                                <NativeSelectOption value="on_hold">On hold</NativeSelectOption>
-                                <NativeSelectOption value="completed">Completed</NativeSelectOption>
-                                <NativeSelectOption value="archived">Archived</NativeSelectOption>
-                            </NativeSelect>
+                            <div className="flex items-center gap-2">
+                                <NativeSelect
+                                    value={project.status}
+                                    aria-label="Project status"
+                                    onChange={(e) =>
+                                        void onStatusChange(project.id, e.target.value as ProjectStatus)
+                                    }
+                                    className="h-8 w-36 text-xs"
+                                >
+                                    <NativeSelectOption value="active">Active</NativeSelectOption>
+                                    <NativeSelectOption value="on_hold">On hold</NativeSelectOption>
+                                    <NativeSelectOption value="completed">Completed</NativeSelectOption>
+                                    <NativeSelectOption value="archived">Archived</NativeSelectOption>
+                                </NativeSelect>
+                                {onDelete && (
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        aria-label={`Delete project ${project.name}`}
+                                        title="Delete project"
+                                        className="size-8 text-muted-foreground hover:bg-danger-subtle hover:text-danger-foreground"
+                                        onClick={() => onDelete(project)}
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </Button>
+                                )}
+                            </div>
                         </div>
 
                         {error && (
@@ -195,9 +221,13 @@ export function ProjectDetailSheet({
                                                 <span className="min-w-0 flex-1 truncate font-medium">
                                                     {task.title}
                                                 </span>
-                                                <Badge variant={TASK_STATUS_VARIANT[task.status]}>
+                                                <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className={`size-1.5 rounded-full ${TASK_STATUS_DOT[task.status]}`}
+                                                    />
                                                     {TASK_STATUS_LABEL[task.status]}
-                                                </Badge>
+                                                </span>
                                             </button>
                                         ))}
                                     </div>

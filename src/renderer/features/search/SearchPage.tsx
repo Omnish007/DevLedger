@@ -3,6 +3,7 @@ import { AlertCircle, Search as SearchIcon, Sparkles, X } from 'lucide-react';
 import type { AiSummary, EntityType, OllamaStatus, SearchResult } from '@shared/contracts';
 import { stripHtmlToPlainText } from '@domain/html-text';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { SearchResultsSkeleton } from '@/components/shared/PageSkeletons';
 import { RemoteRecordPicker } from '@/components/shared/RemoteRecordPicker';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -387,31 +388,34 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
                     <SearchAiAnswerCard aiSummary={aiSummary} onOpenResult={onOpenResult} />
                 )}
 
-                {searched && (
-                    <SearchResultsList
-                        visibleResults={visibleResults}
-                        filteredCount={filteredResults.length}
-                        typeFilter={typeFilter}
-                        typeCounts={typeCounts}
-                        projectNames={projectNames}
-                        busy={busy}
-                        semanticBusy={semanticBusy}
-                        aiEnabled={aiEnabled}
-                        aiBusy={aiBusy}
-                        totalResults={results.length}
-                        error={error}
-                        page={page}
-                        pageCount={pageCount}
-                        onTypeFilterChange={(next) => {
-                            setTypeFilter(next);
-                            setPage(1);
-                        }}
-                        onPageChange={setPage}
-                        onOpenResult={onOpenResult}
-                        onRequestSummary={() => void requestSummary()}
-                        renderExcerpt={renderExcerpt}
-                    />
-                )}
+                {searched &&
+                    (busy && visibleResults.length === 0 ? (
+                        <SearchResultsSkeleton count={4} />
+                    ) : (
+                        <SearchResultsList
+                            visibleResults={visibleResults}
+                            filteredCount={filteredResults.length}
+                            typeFilter={typeFilter}
+                            typeCounts={typeCounts}
+                            projectNames={projectNames}
+                            busy={busy}
+                            semanticBusy={semanticBusy}
+                            aiEnabled={aiEnabled}
+                            aiBusy={aiBusy}
+                            totalResults={results.length}
+                            error={error}
+                            page={page}
+                            pageCount={pageCount}
+                            onTypeFilterChange={(next) => {
+                                setTypeFilter(next);
+                                setPage(1);
+                            }}
+                            onPageChange={setPage}
+                            onOpenResult={onOpenResult}
+                            onRequestSummary={() => void requestSummary()}
+                            renderExcerpt={renderExcerpt}
+                        />
+                    ))}
             </div>
         </div>
     );

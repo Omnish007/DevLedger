@@ -38,7 +38,7 @@ function resolveLocal(specifier, importer) {
 }
 for (const file of files) {
     const source = readFileSync(file, 'utf8');
-    const imports = [...source.matchAll(/(?:from\s*|import\s*\()\s*['"]([^'"]+)['"]/g)].map(
+    const imports = [...source.matchAll(/(?:(?:^|[\s}])from\s+|import\s*\()\s*['"]([^'"]+)['"]/gm)].map(
         (match) => match[1],
     );
     for (const specifier of imports) {

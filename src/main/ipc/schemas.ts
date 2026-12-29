@@ -4,6 +4,10 @@ export const projectInput = z.object({
     name: z.string().trim().min(1).max(160),
     description: z.string().max(10_000).optional(),
     type: z.enum(['greenfield', 'ongoing']),
+    slug: z.string().max(60).nullable().optional(),
+    aliases: z.array(z.string().max(80)).max(20).optional(),
+    cloudMcpAllowed: z.boolean().optional(),
+    repoPath: z.string().max(500).nullable().optional(),
 });
 export const projectUpdate = projectInput
     .partial()
@@ -23,13 +27,33 @@ export const contactInput = z.object({
 });
 export const noteInput = z.object({
     projectId: z.string().uuid().nullable().optional(),
+    folderId: z.string().uuid().nullable().optional(),
     title: z.string().max(240).default('Untitled note'),
     content: z.string().max(2_000_000),
+    isPinned: z.boolean().optional(),
+    expectedVersion: z.number().int().min(1).optional(),
+    aiSummary: z.string().max(320).optional(),
+    aiKeyFacts: z.array(z.string().max(200)).max(12).optional(),
+    aiSearchTerms: z.array(z.string().max(64)).max(20).optional(),
+    lifecycleStatus: z
+        .enum(['active', 'proposed', 'accepted', 'superseded', 'deprecated', 'resolved'])
+        .optional(),
+    supersededById: z.string().uuid().nullable().optional(),
 });
 export const noteUpdate = z.object({
     projectId: z.string().uuid().nullable().optional(),
+    folderId: z.string().uuid().nullable().optional(),
     title: z.string().max(240).optional(),
     content: z.string().max(2_000_000).optional(),
+    isPinned: z.boolean().optional(),
+    expectedVersion: z.number().int().min(1).optional(),
+    aiSummary: z.string().max(320).optional(),
+    aiKeyFacts: z.array(z.string().max(200)).max(12).optional(),
+    aiSearchTerms: z.array(z.string().max(64)).max(20).optional(),
+    lifecycleStatus: z
+        .enum(['active', 'proposed', 'accepted', 'superseded', 'deprecated', 'resolved'])
+        .optional(),
+    supersededById: z.string().uuid().nullable().optional(),
 });
 export const taskInput = z.object({
     projectId: z.string().uuid(),
@@ -50,12 +74,15 @@ export const taskUpdate = taskInput.partial().extend({
 });
 export const searchInput = z.object({
     query: z.string().trim().min(1).max(300),
+    queries: z.array(z.string().trim().min(1).max(300)).max(4).optional(),
     projectId: z.string().uuid().nullable().optional(),
     types: z
         .array(z.enum(['project', 'note', 'task', 'document', 'contact']))
         .max(5)
         .optional(),
     limit: z.number().int().min(1).max(50).optional(),
+    includeArchived: z.boolean().optional(),
+    timeZone: z.string().max(64).optional(),
 });
 export const idInput = z.string().uuid();
 export const projectFilter = z.string().uuid().nullable().optional();

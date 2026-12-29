@@ -15,7 +15,6 @@ import type {
     TaskRecord,
     WorkspaceNavigationTarget,
 } from '@shared/contracts';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDate, formatRelative } from '@/lib/utils';
 
@@ -68,33 +67,34 @@ export function DashboardAttentionQueue({
     if (totalCount === 0) {
         if (loading) return null;
         return (
-            <div className="flex items-center gap-2.5 rounded-[var(--workspace-radius)] border border-border bg-surface-subtle/50 px-4 py-3 text-sm text-muted-foreground">
-                <CheckCircle2 className="size-4 shrink-0 text-success" />
-                <span>Clear runway — no overdue deadlines, active blockers, or due reminders.</span>
+            <div className="settings-group">
+                <div className="flex items-center gap-2.5 px-4 py-2.5 text-xs text-muted-foreground">
+                    <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+                    <span>Clear runway — no overdue deadlines, active blockers, or due reminders.</span>
+                </div>
             </div>
         );
     }
 
     return (
-        <section className="rounded-[var(--workspace-radius)] border border-border bg-card shadow-[var(--shadow-xs)]">
-            <div className="flex items-center justify-between border-b border-border/75 px-4 py-3">
+        <section>
+            <div className="flex items-center justify-between pr-0.5">
                 <div className="flex items-center gap-2">
-                    <AlertTriangle className="size-4 text-warning" aria-hidden="true" />
-                    <h2 className="text-sm font-semibold">Needs attention</h2>
-                    <Badge variant="warning" className="tabular-nums">
+                    <h2 className="settings-group-label mb-0 pb-1.5">Needs attention</h2>
+                    <span className="mb-1.5 font-mono text-[11px] text-warning-foreground tabular-nums">
                         {totalCount}
-                    </Badge>
+                    </span>
                 </div>
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                <button
+                    type="button"
                     onClick={onOpenTasks}
+                    className="mb-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
-                    Review in Tasks <ArrowUpRight className="size-3.5" />
-                </Button>
+                    Review in Tasks <ArrowUpRight className="size-3" />
+                </button>
             </div>
-            <div className="divide-y divide-border/60">
+
+            <div className="settings-group divide-y divide-border/65">
                 {overdueItems.map((task) => (
                     <div key={`overdue-${task.id}`} className="flex items-center gap-3 px-4 py-2.5">
                         {onCompleteTask && (
@@ -105,9 +105,9 @@ export function DashboardAttentionQueue({
                                 onClick={() =>
                                     void runAction(`complete:${task.id}`, () => onCompleteTask(task.id))
                                 }
-                                className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-success-subtle hover:text-success-foreground"
+                                className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-success-subtle hover:text-success-foreground"
                             >
-                                <Circle className="size-4" />
+                                <Circle className="size-3.5" />
                             </button>
                         )}
                         <button
@@ -121,13 +121,13 @@ export function DashboardAttentionQueue({
                             }
                             className="min-w-0 flex-1 text-left"
                         >
-                            <div className="truncate text-sm font-medium hover:text-primary">
+                            <div className="truncate text-[13px] font-medium text-foreground hover:text-primary">
                                 {task.title}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                                 <span>{projectName(task.projectId)}</span>
                                 <span>·</span>
-                                <span className="font-medium text-danger">
+                                <span className="font-medium text-danger-foreground tabular-nums">
                                     Overdue {formatRelative(task.dueDate ?? task.dueAt!)}
                                 </span>
                             </div>
@@ -140,7 +140,7 @@ export function DashboardAttentionQueue({
                         key={`blocked-${item.task.id}`}
                         className="flex flex-wrap items-center gap-3 px-4 py-2.5"
                     >
-                        <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+                        <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
                         <div className="min-w-0 flex-1">
                             <button
                                 type="button"
@@ -151,12 +151,12 @@ export function DashboardAttentionQueue({
                                         projectId: item.task.projectId,
                                     })
                                 }
-                                className="inline-flex min-h-6 max-w-full items-center truncate text-left text-sm font-medium hover:text-primary"
+                                className="max-w-full truncate text-left text-[13px] font-medium text-foreground hover:text-primary"
                             >
                                 {item.task.title}
                             </button>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                                <span className="font-medium text-warning">{item.reason}</span>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                                <span className="text-warning-foreground">{item.reason}</span>
                                 {item.waitingContactName && item.waitingContactId && (
                                     <button
                                         type="button"
@@ -166,13 +166,15 @@ export function DashboardAttentionQueue({
                                                 recordId: item.waitingContactId!,
                                             })
                                         }
-                                        className="inline-flex min-h-6 items-center gap-1 rounded px-1.5 font-medium text-info hover:bg-info-subtle hover:text-info-foreground"
+                                        className="inline-flex items-center gap-1 text-info-foreground hover:underline"
                                     >
-                                        <UserRound className="size-3.5" />
+                                        <UserRound className="size-3" />
                                         Waiting on {item.waitingContactName}
                                     </button>
                                 )}
-                                {item.followUpAt && <span>· Follow up {formatDate(item.followUpAt)}</span>}
+                                {item.followUpAt && (
+                                    <span className="tabular-nums">· Follow up {formatDate(item.followUpAt)}</span>
+                                )}
                             </div>
                         </div>
                         {item.blockerId && onResolveBlocker && (
@@ -180,7 +182,7 @@ export function DashboardAttentionQueue({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="h-8 gap-1 px-2.5 text-xs"
+                                className="h-7 gap-1 px-2.5 text-xs"
                                 disabled={busyKeys.has(`blocker:${item.blockerId}`)}
                                 onClick={() =>
                                     void runAction(`blocker:${item.blockerId}`, () =>
@@ -188,7 +190,7 @@ export function DashboardAttentionQueue({
                                     )
                                 }
                             >
-                                <Check className="size-3.5" />
+                                <Check className="size-3" />
                                 Resolve
                             </Button>
                         )}
@@ -206,12 +208,12 @@ export function DashboardAttentionQueue({
                                 projectId: task.projectId,
                             })
                         }
-                        className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-subtle/60"
+                        className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-hover/45"
                     >
-                        <PauseCircle className="size-4 shrink-0 text-info" aria-hidden="true" />
+                        <PauseCircle className="size-3.5 shrink-0 text-info" aria-hidden="true" />
                         <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm font-medium">{task.title}</div>
-                            <div className="mt-0.5 text-xs text-muted-foreground">
+                            <div className="truncate text-[13px] font-medium text-foreground">{task.title}</div>
+                            <div className="mt-0.5 text-[11px] text-muted-foreground">
                                 {projectName(task.projectId)} · Waiting on external follow-up
                             </div>
                         </div>
@@ -220,7 +222,7 @@ export function DashboardAttentionQueue({
 
                 {dueReminders.map((reminder) => (
                     <div key={`rem-${reminder.id}`} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                        <AlarmClock className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                        <AlarmClock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                         <button
                             type="button"
                             onClick={() =>
@@ -239,20 +241,20 @@ export function DashboardAttentionQueue({
                             }
                             className="min-w-0 flex-1 text-left"
                         >
-                            <div className="truncate text-sm font-medium hover:text-primary">
+                            <div className="truncate text-[13px] font-medium text-foreground hover:text-primary">
                                 {reminder.message || reminder.entityTitle}
                             </div>
-                            <div className="mt-0.5 text-xs text-muted-foreground">
+                            <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
                                 {reminder.entityTitle} · Due {formatDate(reminder.dueAt)}
                             </div>
                         </button>
                         {onReminderAction && (
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1">
                                 <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
-                                    className="h-8 px-2.5 text-xs"
+                                    className="h-7 px-2.5 text-xs"
                                     disabled={busyKeys.has(`reminder:${reminder.id}`)}
                                     onClick={() =>
                                         void runAction(`reminder:${reminder.id}`, () =>
@@ -266,7 +268,7 @@ export function DashboardAttentionQueue({
                                     type="button"
                                     size="sm"
                                     variant="ghost"
-                                    className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                                     disabled={busyKeys.has(`reminder:${reminder.id}`)}
                                     onClick={() =>
                                         void runAction(`reminder:${reminder.id}`, () =>

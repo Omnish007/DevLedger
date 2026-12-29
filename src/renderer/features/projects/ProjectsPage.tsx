@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle, FolderKanban, Plus, Upload } from 'lucide-react';
 import type {
+    ProjectDeleteMode,
     ProjectInput,
     ProjectRecord,
     ProjectStatus,
@@ -24,6 +25,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePaginatedFetch } from '@/hooks/usePaginatedFetch';
 import { friendlyError } from '@/lib/utils';
+import { DeleteProjectDialog } from './DeleteProjectDialog';
 import { ProjectCard } from './ProjectCard';
 import { ProjectDetailSheet } from './ProjectDetailSheet';
 import { ProjectFormDialog } from './ProjectFormDialog';
@@ -36,6 +38,7 @@ interface Props {
     onUpdate: (id: string, input: Partial<ProjectInput> & { status?: ProjectStatus }) => Promise<void>;
     onArchive: (id: string) => Promise<void>;
     onRestore: (id: string) => Promise<void>;
+    onRemove: (id: string, mode: ProjectDeleteMode) => Promise<void>;
     onExport: (id: string) => Promise<string | null>;
     onImport: () => Promise<void>;
     onNavigateTarget: (target: WorkspaceNavigationTarget) => void;
@@ -51,6 +54,7 @@ export function ProjectsPage({
     onUpdate,
     onArchive,
     onRestore,
+    onRemove,
     onExport,
     onImport,
     onNavigateTarget,
@@ -59,6 +63,7 @@ export function ProjectsPage({
     const [open, setOpen] = useState(false);
     const [editing, setEditing] = useState<ProjectRecord | null>(null);
     const [selectedProject, setSelectedProject] = useState<ProjectRecord | null>(null);
+    const [pendingDelete, setPendingDelete] = useState<ProjectRecord | null>(null);
     const [query, setQuery] = useState('');
     const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase());
     const form = useForm<ProjectFormValues>({
@@ -249,25 +254,25 @@ export function ProjectsPage({
                 <div
                     role="status"
                     aria-label="Loading projects"
-                    className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3"
+                    className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
                 >
                     {Array.from({ length: 6 }).map((_, index) => (
                         <div
                             key={index}
-                            className="space-y-3 rounded-[var(--workspace-radius)] border border-border bg-card p-4 shadow-[var(--shadow-xs)]"
+                            className="settings-group space-y-3 p-4"
                         >
-                            <div className="flex items-center gap-2">
-                                <Skeleton className="size-8 rounded-lg" />
-                                <Skeleton className="h-5 w-20 rounded-full" />
+                            <div className="flex items-center justify-between gap-2">
+                                <Skeleton className="h-3.5 w-20 rounded-sm" />
+                                <Skeleton className="h-3 w-14 rounded-sm" />
                             </div>
-                            <Skeleton className="h-5 w-3/4" />
-                            <Skeleton className="h-4 w-full" />
-                            <Skeleton className="h-2 w-full rounded-full" />
+                            <Skeleton className="h-4 w-3/4 rounded-sm" />
+                            <Skeleton className="h-3 w-full rounded-sm" />
+                            <Skeleton className="h-1 w-full rounded-full" />
                         </div>
                     ))}
                 </div>
             ) : pageRows.length ? (
-                <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {pageRows.map((project) => (
                         <ProjectCard
                             key={project.id}
@@ -295,6 +300,7 @@ export function ProjectsPage({
                             onRestore={(id) =>
                                 void runPageAction(() => onRestore(id), 'Project could not be restored.')
                             }
+                            onDelete={setPendingDelete}
                         />
                     ))}
                 </div>
@@ -361,6 +367,24 @@ export function ProjectsPage({
                     if (ok) setSelectedProject((c) => (c && c.id === id ? { ...c, status } : c));
                 }}
                 onNavigate={onNavigateTarget}
+                onDelete={(project) => setPendingDelete(project)}
+            />
+
+            <DeleteProjectDialog
+                project={pendingDelete}
+                onClose={() => setPendingDelete(null)}
+                onConfirm={async (id, mode) => {
+                    const deletingSoleOnLaterPage =
+                        offset > 0 && pageRows.length <= 1 && pageRows.some((item) => item.id === id);
+                    const nextOffset = deletingSoleOnLaterPage ? Math.max(0, offset - PAGE_SIZE) : offset;
+                    await onRemove(id, mode);
+                    if (selectedProject?.id === id) setSelectedProject(null);
+                    if (nextOffset !== offset) setOffset(nextOffset);
+                    const page = await loadPage(nextOffset);
+                    if (page && page.items.length === 0 && page.total > 0 && nextOffset > 0) {
+                        setOffset(Math.max(0, Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE));
+                    }
+                }}
             />
 
             <ProjectFormDialog

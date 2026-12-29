@@ -165,15 +165,16 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
             .prepare('SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL')
             .get(id) as Record<string, unknown> | undefined;
         if (!existing) throw new Error('Task not found.');
-        const projectId = input.projectId ?? String(existing['project_id']);
+        const existingProjectId = existing['project_id'] ? String(existing['project_id']) : null;
+        const projectId = input.projectId === undefined ? existingProjectId : input.projectId;
         const parentId =
             input.parentId === undefined
                 ? existing['parent_id']
                     ? String(existing['parent_id'])
                     : null
                 : input.parentId;
-        this.assertProjectExists(projectId);
-        if (projectId !== String(existing['project_id'])) {
+        if (projectId) this.assertProjectExists(projectId);
+        if (projectId !== existingProjectId) {
             const hasSubtasks = this.db
                 .prepare('SELECT 1 FROM tasks WHERE parent_id = ? AND deleted_at IS NULL LIMIT 1')
                 .get(id);
@@ -257,7 +258,7 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
         const remove = () => {
             const existing = this.db
                 .prepare('SELECT id, project_id, title FROM tasks WHERE id = ? AND deleted_at IS NULL')
-                .get(id) as { id: string; project_id: string; title: string } | undefined;
+                .get(id) as { id: string; project_id: string | null; title: string } | undefined;
             if (!existing) throw new Error('Task not found.');
             closeActiveTimerForTask(this.db, id, now);
             const result = this.db

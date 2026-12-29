@@ -16,6 +16,9 @@ test('Notes workspace has bounded, pixel-based pane minimums and a compact-windo
 
 test('Notes editing, protected-note, import/export and inspector workflows remain wired', () => {
     const notes = source('src/renderer/features/notes/NotesPage.tsx');
+    const overlays = source('src/renderer/features/notes/NoteEditorOverlays.tsx');
+    assert.ok(notes.includes('NoteEditorOverlays'), 'NotesPage must render NoteEditorOverlays');
+    const combined = `${notes}\n${overlays}`;
     for (const contract of [
         'onCreate',
         'onUpdate',
@@ -30,7 +33,7 @@ test('Notes editing, protected-note, import/export and inspector workflows remai
         'createLinkedTaskFromNote',
         'syncNoteReminder',
     ])
-        assert.ok(notes.includes(contract), `Missing Notes workflow contract: ${contract}`);
+        assert.ok(combined.includes(contract), `Missing Notes workflow contract: ${contract}`);
 });
 
 test('App shell preserves unified workspace routes, global inbox, quick capture and command palette', () => {

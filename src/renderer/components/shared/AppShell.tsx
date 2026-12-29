@@ -275,7 +275,7 @@ export function AppShell({
                             <Button
                                 variant="outline"
                                 size="sm"
-                                className="h-8 gap-2 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                                className="h-8 gap-2 border-border/75 bg-surface-subtle/35 px-2.5 text-xs text-muted-foreground shadow-none hover:bg-surface-hover/55 hover:text-foreground"
                                 onClick={() => setCommandOpen(true)}
                                 aria-label="Open command menu"
                             >

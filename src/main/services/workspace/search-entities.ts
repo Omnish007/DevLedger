@@ -1,161 +1,251 @@
 import type Database from 'better-sqlite3';
-import type { SearchResult } from '../../../shared/contracts.js';
+import type { NoteLifecycleStatus, SearchResult } from '../../../shared/contracts.js';
 import { stripHtmlToPlainText } from '../../../domain/html-text.ts';
-import { escapeLikeQuery } from '../../../domain/pagination.ts';
 import type { ParsedSearchQuery } from '../../../domain/search-query.ts';
-import type { buildLexicalQueryPlan } from '../../../domain/validation.ts';
+import { computeContentHash, type RankedIdItem } from '../../../domain/search-text.ts';
+import type { LexicalQueryPlan } from '../../../domain/validation.ts';
+import { parseStringArray } from './base.ts';
+import { getFolderBreadcrumbPath } from './note-folders.ts';
 
 type SearchRow = Array<Record<string, unknown>>;
 
-export interface WorkspaceSearchContext {
+export interface SearchEntityContext {
     db: Database.Database;
     filters: ParsedSearchQuery;
-    plan: ReturnType<typeof buildLexicalQueryPlan>;
+    plan: LexicalQueryPlan;
     projectParam: string | null;
+    folderIdFilter: string | null;
     tagName: string | null;
     after: string | null;
     before: string | null;
+    includeArchived: boolean;
     hasText: boolean;
     escapedRaw: string;
     limit: number;
-    recordHit: (result: SearchResult, score: number) => void;
+    cloudMcpOnly?: boolean | undefined;
+    allowedProjectIds?: string[] | null | undefined;
     runSafeFts: <T>(queryFn: () => T[]) => T[];
-    tokenOverlapBonus: (title: string, text: string, tokens: readonly string[]) => number;
 }
 
-function cleanCustomAttributes(rawJson: string): string {
-    try {
-        const parsed = JSON.parse(rawJson || '{}') as Record<string, unknown>;
-        return Object.entries(parsed)
-            .filter(([, value]) => typeof value === 'string' && value.trim())
-            .map(([key, value]) => `${key}: ${String(value).trim()}`)
-            .join(' · ');
-    } catch {
-        return '';
+function projectScopeClause(col: string, context: SearchEntityContext, params: unknown[]): string {
+    const clauses: string[] = [];
+    if (context.projectParam) {
+        clauses.push(`${col} = ?`);
+        params.push(context.projectParam);
     }
+    if (context.allowedProjectIds) {
+        if (!context.allowedProjectIds.length) return '0 = 1';
+        clauses.push(`${col} IN (${context.allowedProjectIds.map(() => '?').join(',')})`);
+        params.push(...context.allowedProjectIds);
+    }
+    if (context.cloudMcpOnly) {
+        clauses.push(
+            `(${col} IS NULL OR EXISTS (SELECT 1 FROM projects pr WHERE pr.id = ${col} AND pr.cloud_mcp_allowed = 1 AND pr.deleted_at IS NULL))`,
+        );
+    }
+    return clauses.length ? clauses.join(' AND ') : '1 = 1';
 }
 
-function runFtsTiers(
-    context: WorkspaceSearchContext,
-    ftsSql: string,
-    params: readonly unknown[],
-    onRow: (row: Record<string, unknown>, baseScore: number) => void,
-    onLikeFallback: () => void,
-): void {
-    const { db, plan, limit, runSafeFts } = context;
-    for (const row of runSafeFts(
-        () => db.prepare(ftsSql).all(plan.strictFts, ...params, limit) as SearchRow,
-    )) {
-        onRow(row, 1000);
-    }
-    if (plan.hasUnknownOperator) return;
-    if (plan.contentFts && plan.contentFts !== plan.strictFts) {
-        for (const row of runSafeFts(
-            () => db.prepare(ftsSql).all(plan.contentFts, ...params, limit) as SearchRow,
-        )) {
-            onRow(row, 650);
-        }
-    }
-    onLikeFallback();
-    if (plan.relaxedFts && plan.contentTokens.length > 1) {
-        for (const row of runSafeFts(
-            () => db.prepare(ftsSql).all(plan.relaxedFts, ...params, limit) as SearchRow,
-        )) {
-            onRow(row, 180);
-        }
-    }
+function buildTrigramQuery(rawText: string): string | null {
+    const cleaned = rawText.trim().replace(/\s+/g, ' ');
+    if (cleaned.length < 3) return null;
+    return `"${cleaned.replaceAll('"', '""')}"`;
 }
 
-export function searchNotes(context: WorkspaceSearchContext): void {
-    const { db, filters, plan, projectParam, tagName, after, before, hasText, escapedRaw, limit } = context;
-    const baseFilter = `n.deleted_at IS NULL AND n.locked = 0 AND (? IS NULL OR n.project_id = ?)
+function buildNoteLinkedHints(db: Database.Database, noteId: string): string[] {
+    const rows = db
+        .prepare(
+            `SELECT
+                CASE WHEN el.source_type = 'note' AND el.source_id = ? THEN el.target_type ELSE el.source_type END AS rel_type,
+                CASE WHEN el.source_type = 'note' AND el.source_id = ? THEN el.target_id ELSE el.source_id END AS rel_id,
+                el.relationship
+             FROM entity_links el
+             WHERE (el.source_type = 'note' AND el.source_id = ?) OR (el.target_type = 'note' AND el.target_id = ?)
+             LIMIT 3`,
+        )
+        .all(noteId, noteId, noteId, noteId) as Array<{
+        rel_type: string;
+        rel_id: string;
+        relationship: string;
+    }>;
+    const hints: string[] = [];
+    for (const r of rows) {
+        const table =
+            r.rel_type === 'note'
+                ? 'notes'
+                : r.rel_type === 'task'
+                  ? 'tasks'
+                  : r.rel_type === 'contact'
+                    ? 'contacts'
+                    : r.rel_type === 'document'
+                      ? 'documents'
+                      : 'projects';
+        const col = r.rel_type === 'contact' || r.rel_type === 'project' ? 'name' : 'title';
+        const target = db
+            .prepare(`SELECT ${col} AS label FROM ${table} WHERE id = ? AND deleted_at IS NULL`)
+            .get(r.rel_id) as { label: string } | undefined;
+        if (target?.label) hints.push(`${r.relationship} ${r.rel_type}: ${target.label.slice(0, 60)}`);
+    }
+    return hints;
+}
+
+function mapNoteRow(db: Database.Database, row: Record<string, unknown>, highlighted: boolean): SearchResult {
+    const id = String(row['id']);
+    const rawExcerpt = String(row['excerpt'] ?? '');
+    const excerpt = stripHtmlToPlainText(rawExcerpt, { preserveMark: highlighted }).slice(0, 220);
+    const content = String(row['content'] ?? '');
+    const summary = String(row['ai_summary'] ?? '');
+    const metaHash = row['meta_source_hash'] ? String(row['meta_source_hash']) : null;
+    const metaStale = (summary.length > 0 || metaHash !== null) && metaHash !== computeContentHash(content);
+    const folderId = row['folder_id'] ? String(row['folder_id']) : null;
+    return {
+        id,
+        type: 'note',
+        title: String(row['title']),
+        excerpt: excerpt || summary || stripHtmlToPlainText(content).slice(0, 180),
+        projectId: row['project_id'] ? String(row['project_id']) : null,
+        updatedAt: String(row['updated_at']),
+        archived: Boolean(row['archived_at']),
+        folderPath: getFolderBreadcrumbPath(db, folderId),
+        summary: summary || undefined,
+        keyFacts: parseStringArray(row['ai_key_facts_json'], 6),
+        lifecycleStatus: (row['lifecycle_status'] as NoteLifecycleStatus | undefined) ?? 'active',
+        supersededById: row['superseded_by_id'] ? String(row['superseded_by_id']) : null,
+        metaStale,
+        linkedHints: buildNoteLinkedHints(db, id),
+    };
+}
+
+export function searchNotesRanked(context: SearchEntityContext): {
+    lists: Array<Array<RankedIdItem<SearchResult>>>;
+    weights: number[];
+} {
+    const { db, plan, tagName, after, before, includeArchived, hasText, limit, runSafeFts } = context;
+    const params: unknown[] = [];
+    const projClause = projectScopeClause('n.project_id', context, params);
+    const archivedClause = includeArchived ? '1 = 1' : 'n.archived_at IS NULL';
+    const folderClause = context.folderIdFilter ? 'n.folder_id = ?' : '1 = 1';
+    if (context.folderIdFilter) params.push(context.folderIdFilter);
+    const baseFilter = `n.deleted_at IS NULL AND n.locked = 0 AND ${archivedClause} AND ${projClause} AND ${folderClause}
         AND (? IS NULL OR EXISTS (SELECT 1 FROM entity_tags et JOIN tags tg ON tg.id = et.tag_id WHERE et.entity_type = 'note' AND et.entity_id = n.id AND tg.name = ? COLLATE NOCASE))
         AND (? IS NULL OR n.updated_at >= ?) AND (? IS NULL OR n.updated_at < ?)`;
-    const common = [projectParam, projectParam, tagName, tagName, after, after, before, before];
-    const mapNoteRow = (
-        row: Record<string, unknown>,
-        highlighted: boolean,
-        baseScore: number,
-        precomputedPlain?: string,
-    ) => {
-        const cleaned = stripHtmlToPlainText(String(row['excerpt'] ?? ''), { preserveMark: highlighted });
-        const fallbackClean = precomputedPlain ?? stripHtmlToPlainText(String(row['fallback_content'] ?? ''));
-        const needle = filters.text.trim().toLowerCase();
-        let slice = cleaned;
-        if (!highlighted && needle) {
-            const matchIdx = fallbackClean.toLowerCase().indexOf(needle);
-            if (matchIdx >= 0) {
-                const start = Math.max(0, matchIdx - 60);
-                const end = Math.min(fallbackClean.length, start + 180);
-                slice = `${start > 0 ? '… ' : ''}${fallbackClean.slice(start, end)}${end < fallbackClean.length ? ' …' : ''}`;
-            }
-        }
-        const excerpt = (highlighted ? slice : slice.slice(0, 190)) || fallbackClean.slice(0, 180);
-        const title = String(row['title']);
-        const bm25 = Number(row['score'] ?? 0);
-        const overlap = hasText
-            ? context.tokenOverlapBonus(title, `${cleaned} ${fallbackClean}`, plan.contentTokens)
-            : 0;
-        context.recordHit(
-            {
-                id: String(row['id']),
-                type: 'note',
-                title,
-                excerpt,
-                projectId: row['project_id'] ? String(row['project_id']) : null,
-                updatedAt: String(row['updated_at']),
-            },
-            baseScore + Math.min(40, Math.max(0, -bm25)) + overlap,
-        );
-    };
+    params.push(tagName, tagName, after, after, before, before);
+
+    const cols = `n.id, n.project_id, n.folder_id, n.title, n.content, n.updated_at, n.archived_at,
+        n.ai_summary, n.ai_key_facts_json, n.lifecycle_status, n.superseded_by_id, n.meta_source_hash`;
+
     if (!hasText) {
         const rows = db
             .prepare(
-                `SELECT n.id, n.project_id, n.title, n.updated_at, substr(n.content, 1, 400) AS excerpt,
-              substr(n.content, 1, 400) AS fallback_content, 0 AS score FROM notes n
-              WHERE ${baseFilter} ORDER BY n.updated_at DESC LIMIT ?`,
+                `SELECT ${cols}, substr(n.search_body, 1, 240) AS excerpt
+                 FROM notes n WHERE ${baseFilter}
+                 ORDER BY n.is_pinned DESC, n.updated_at DESC LIMIT ?`,
             )
-            .all(...common, limit) as SearchRow;
-        for (const row of rows) mapNoteRow(row, false, 0);
-        return;
+            .all(...params, limit) as SearchRow;
+        return {
+            lists: [rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRow(db, r, false) }))],
+            weights: [1],
+        };
     }
-    const ftsSql = `SELECT n.id, n.project_id, n.title, n.updated_at,
-          snippet(note_search, 3, '<mark>', '</mark>', ' … ', 18) AS excerpt,
-          substr(n.content, 1, 600) AS fallback_content,
-          bm25(note_search, 0, 0, 6, 1) AS score
-          FROM note_search JOIN notes n ON n.id = note_search.note_id
-          WHERE note_search MATCH ? AND ${baseFilter} ORDER BY score LIMIT ?`;
-    runFtsTiers(
-        context,
-        ftsSql,
-        common,
-        (row, score) => mapNoteRow(row, true, score),
-        () => {
+
+    // Weighted BM25: title(10) search_terms(8) key_facts(6) summary(5) folder(3) tags(2) body(1) identifiers(4)
+    const ftsSql = `SELECT ${cols},
+        snippet(note_search, -1, '<mark>', '</mark>', ' … ', 22) AS excerpt,
+        bm25(note_search, 0, 0, 10, 8, 6, 5, 3, 2, 1, 4) AS score
+        FROM note_search JOIN notes n ON n.id = note_search.note_id
+        WHERE note_search MATCH ? AND ${baseFilter}
+        ORDER BY score LIMIT ?`;
+
+    const lists: Array<Array<RankedIdItem<SearchResult>>> = [];
+    const weights: number[] = [];
+    const toRanked = (rows: SearchRow) =>
+        rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRow(db, r, true) }));
+
+    if (plan.phraseFts) {
+        const phraseRows = runSafeFts(
+            () => db.prepare(ftsSql).all(plan.phraseFts, ...params, limit) as SearchRow,
+        );
+        if (phraseRows.length) {
+            lists.push(toRanked(phraseRows));
+            weights.push(1.8);
+        }
+    }
+    const strictRows = runSafeFts(
+        () => db.prepare(ftsSql).all(plan.strictFts, ...params, limit) as SearchRow,
+    );
+    if (strictRows.length) {
+        lists.push(toRanked(strictRows));
+        weights.push(1.4);
+    }
+    if (!plan.hasUnknownOperator && plan.contentFts && plan.contentFts !== plan.strictFts) {
+        const contentRows = runSafeFts(
+            () => db.prepare(ftsSql).all(plan.contentFts, ...params, limit) as SearchRow,
+        );
+        if (contentRows.length) {
+            lists.push(toRanked(contentRows));
+            weights.push(1.1);
+        }
+    }
+
+    const primaryCount = new Set(lists.flat().map((e) => e.key)).size;
+    if (primaryCount < 5 && !plan.hasUnknownOperator && plan.relaxedFts && plan.contentTokens.length > 1) {
+        const relaxedRows = runSafeFts(
+            () => db.prepare(ftsSql).all(plan.relaxedFts, ...params, limit) as SearchRow,
+        );
+        if (relaxedRows.length) {
+            lists.push(toRanked(relaxedRows));
+            weights.push(0.6);
+        }
+    }
+
+    // Trigram fallback ONLY runs when primary BM25 recall is sparse (avoids O(N) LIKE scans).
+    const afterRelaxedCount = new Set(lists.flat().map((e) => e.key)).size;
+    if (afterRelaxedCount < 5) {
+        const trigramQuery = buildTrigramQuery(context.filters.text);
+        if (trigramQuery) {
+            const triSql = `SELECT ${cols},
+                snippet(note_search_trigram, -1, '<mark>', '</mark>', ' … ', 22) AS excerpt,
+                bm25(note_search_trigram, 0, 0, 6, 1) AS score
+                FROM note_search_trigram JOIN notes n ON n.id = note_search_trigram.note_id
+                WHERE note_search_trigram MATCH ? AND ${baseFilter}
+                ORDER BY score LIMIT ?`;
+            const triRows = runSafeFts(
+                () => db.prepare(triSql).all(trigramQuery, ...params, limit) as SearchRow,
+            );
+            if (triRows.length) {
+                lists.push(toRanked(triRows));
+                weights.push(0.75);
+            }
+        } else if (context.filters.text.trim().length > 0) {
             const likeRows = db
                 .prepare(
-                    `SELECT n.id, n.project_id, n.title, n.updated_at,
-                substr(n.content, 1, 600) AS excerpt, n.content AS fallback_content, 0 AS score
-                FROM notes n WHERE ${baseFilter}
-                AND (lower(n.title) LIKE ? ESCAPE '\\' OR lower(n.content) LIKE ? ESCAPE '\\')
-                ORDER BY n.updated_at DESC LIMIT ?`,
+                    `SELECT ${cols}, substr(n.search_body, 1, 240) AS excerpt
+                     FROM notes n WHERE ${baseFilter}
+                     AND (lower(n.title) LIKE ? ESCAPE '\\' OR lower(n.search_body) LIKE ? ESCAPE '\\')
+                     ORDER BY n.updated_at DESC LIMIT ?`,
                 )
-                .all(...common, escapedRaw, escapedRaw, limit) as SearchRow;
-            const needle = filters.text.trim().toLowerCase();
-            for (const row of likeRows) {
-                const plain = stripHtmlToPlainText(String(row['fallback_content'] ?? ''));
-                if (
-                    String(row['title']).toLowerCase().includes(needle) ||
-                    plain.toLowerCase().includes(needle)
-                ) {
-                    mapNoteRow(row, false, 450, plain);
-                }
+                .all(...params, context.escapedRaw, context.escapedRaw, limit) as SearchRow;
+            if (likeRows.length) {
+                lists.push(
+                    likeRows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRow(db, r, false) })),
+                );
+                weights.push(0.5);
             }
-        },
-    );
+        }
+    }
+
+    return { lists, weights };
 }
 
-export function searchTasks(context: WorkspaceSearchContext): void {
-    const { db, filters, plan, projectParam, tagName, after, before, hasText, escapedRaw, limit } = context;
+export function searchTasksRanked(context: SearchEntityContext): {
+    lists: Array<Array<RankedIdItem<SearchResult>>>;
+    weights: number[];
+} {
+    const { db, filters, plan, tagName, after, before, includeArchived, hasText, limit, runSafeFts } =
+        context;
+    const params: unknown[] = [];
+    const projClause = projectScopeClause('t.project_id', context, params);
+    const archivedClause = includeArchived ? '1 = 1' : 't.archived_at IS NULL';
     const statusFilter =
         filters.status === 'blocked'
             ? "t.status = 'blocked'"
@@ -166,104 +256,83 @@ export function searchTasks(context: WorkspaceSearchContext): void {
                 : filters.status === 'overdue'
                   ? "t.status NOT IN ('completed', 'cancelled') AND ((t.due_date IS NOT NULL AND t.due_date < date('now', 'localtime')) OR (t.due_date IS NULL AND t.due_at IS NOT NULL AND t.due_at < ?))"
                   : '1 = 1';
-    const taskFilter = `t.deleted_at IS NULL AND (? IS NULL OR t.project_id = ?)
+    const taskFilter = `t.deleted_at IS NULL AND ${archivedClause} AND ${projClause}
         AND (? IS NULL OR EXISTS (SELECT 1 FROM entity_tags et JOIN tags tg ON tg.id = et.tag_id WHERE et.entity_type = 'task' AND et.entity_id = t.id AND tg.name = ? COLLATE NOCASE))
         AND (? IS NULL OR t.updated_at >= ?) AND (? IS NULL OR t.updated_at < ?) AND ${statusFilter}`;
-    const taskParams: unknown[] = [
-        projectParam,
-        projectParam,
-        tagName,
-        tagName,
-        after,
-        after,
-        before,
-        before,
-    ];
-    if (filters.status === 'overdue') taskParams.push(new Date().toISOString());
+    params.push(tagName, tagName, after, after, before, before);
+    if (filters.status === 'overdue') params.push(new Date().toISOString());
 
-    const mapTaskRow = (row: Record<string, unknown>, baseScore: number) => {
-        const bm25 = Number(row['score'] ?? 0);
-        const title = String(row['title']);
-        const excerpt = String(row['excerpt'] ?? '');
-        const overlap = hasText ? context.tokenOverlapBonus(title, excerpt, plan.contentTokens) : 0;
-        context.recordHit(
-            {
-                id: String(row['id']),
-                type: 'task',
-                title,
-                excerpt,
-                projectId: String(row['project_id']),
-                updatedAt: String(row['updated_at']),
-            },
-            baseScore + Math.min(40, Math.max(0, -bm25)) + overlap,
-        );
-    };
+    const mapTask = (r: Record<string, unknown>): RankedIdItem<SearchResult> => ({
+        key: `task:${String(r['id'])}`,
+        item: {
+            id: String(r['id']),
+            type: 'task',
+            title: String(r['title']),
+            excerpt: String(r['excerpt'] ?? ''),
+            projectId: String(r['project_id']),
+            updatedAt: String(r['updated_at']),
+            archived: Boolean(r['archived_at']),
+            lifecycleStatus: String(r['status'] ?? ''),
+        },
+    });
+
     if (!hasText) {
         const rows = db
             .prepare(
-                `SELECT t.id, t.project_id, t.title, t.updated_at, substr(t.description, 1, 180) AS excerpt, 0 AS score
-              FROM tasks t WHERE ${taskFilter} ORDER BY t.updated_at DESC LIMIT ?`,
+                `SELECT t.id, t.project_id, t.title, t.status, t.updated_at, t.archived_at, substr(t.description, 1, 180) AS excerpt
+                 FROM tasks t WHERE ${taskFilter} ORDER BY t.updated_at DESC LIMIT ?`,
             )
-            .all(...taskParams, limit) as SearchRow;
-        for (const row of rows) mapTaskRow(row, 0);
-        return;
+            .all(...params, limit) as SearchRow;
+        return { lists: [rows.map(mapTask)], weights: [1] };
     }
-    const ftsSql = `SELECT t.id, t.project_id, t.title, t.updated_at,
-          snippet(task_search, 3, '<mark>', '</mark>', ' … ', 18) AS excerpt,
-          bm25(task_search, 0, 0, 6, 1) AS score
-          FROM task_search JOIN tasks t ON t.id = task_search.task_id
-          WHERE task_search MATCH ? AND ${taskFilter} ORDER BY score LIMIT ?`;
-    runFtsTiers(context, ftsSql, taskParams, mapTaskRow, () => {
-        // Also search task titles, descriptions, and active/resolved blocker reasons via LIKE.
-        const likeTokens = plan.contentTokens.slice(0, 4);
-        const tokenOrClause = likeTokens
-            .map(
-                () =>
-                    "(lower(t.title) LIKE ? ESCAPE '\\' OR lower(t.description) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM task_blockers tb WHERE tb.task_id = t.id AND (lower(tb.reason) LIKE ? ESCAPE '\\' OR lower(tb.resolution_note) LIKE ? ESCAPE '\\')))",
-            )
-            .join(' AND ');
-        const likeParams = likeTokens.flatMap((tok) => {
-            const pat = `%${escapeLikeQuery(tok)}%`;
-            return [pat, pat, pat, pat];
-        });
-        const blockerRows = db
-            .prepare(
-                `SELECT t.id, t.project_id, t.title, t.updated_at,
-                COALESCE(
-                  NULLIF((SELECT group_concat(tb.reason, ' · ') FROM task_blockers tb WHERE tb.task_id = t.id AND tb.resolved_at IS NULL), ''),
-                  substr(t.description, 1, 220)
-                ) AS excerpt,
-                0 AS score
-                FROM tasks t
-                WHERE ${taskFilter} AND (
-                  lower(t.title) LIKE ? ESCAPE '\\'
-                  OR lower(t.description) LIKE ? ESCAPE '\\'
-                  OR EXISTS (SELECT 1 FROM task_blockers tb WHERE tb.task_id = t.id AND (lower(tb.reason) LIKE ? ESCAPE '\\' OR lower(tb.resolution_note) LIKE ? ESCAPE '\\'))
-                  ${tokenOrClause ? `OR (${tokenOrClause})` : ''}
-                )
-                ORDER BY t.updated_at DESC LIMIT ?`,
-            )
-            .all(
-                ...taskParams,
-                escapedRaw,
-                escapedRaw,
-                escapedRaw,
-                escapedRaw,
-                ...likeParams,
-                limit,
-            ) as SearchRow;
-        for (const row of blockerRows) mapTaskRow(row, 480);
-    });
+    const ftsSql = `SELECT t.id, t.project_id, t.title, t.status, t.updated_at, t.archived_at,
+        snippet(task_search, -1, '<mark>', '</mark>', ' … ', 20) AS excerpt,
+        bm25(task_search, 0, 0, 8, 2, 4) AS score
+        FROM task_search JOIN tasks t ON t.id = task_search.task_id
+        WHERE task_search MATCH ? AND ${taskFilter} ORDER BY score LIMIT ?`;
+    const lists: Array<Array<RankedIdItem<SearchResult>>> = [];
+    const weights: number[] = [];
+    const strictRows = runSafeFts(
+        () => db.prepare(ftsSql).all(plan.strictFts, ...params, limit) as SearchRow,
+    );
+    if (strictRows.length) {
+        lists.push(strictRows.map(mapTask));
+        weights.push(1.3);
+    }
+    if (!plan.hasUnknownOperator && plan.contentFts && plan.contentFts !== plan.strictFts) {
+        const contentRows = runSafeFts(
+            () => db.prepare(ftsSql).all(plan.contentFts, ...params, limit) as SearchRow,
+        );
+        if (contentRows.length) {
+            lists.push(contentRows.map(mapTask));
+            weights.push(1.0);
+        }
+    }
+    if (!lists.length && !plan.hasUnknownOperator && plan.relaxedFts && plan.contentTokens.length > 1) {
+        const relaxedRows = runSafeFts(
+            () => db.prepare(ftsSql).all(plan.relaxedFts, ...params, limit) as SearchRow,
+        );
+        if (relaxedRows.length) {
+            lists.push(relaxedRows.map(mapTask));
+            weights.push(0.55);
+        }
+    }
+    return { lists, weights };
 }
 
-export function searchDocuments(context: WorkspaceSearchContext): void {
-    const { db, filters, plan, projectParam, tagName, after, before, hasText, escapedRaw, limit } = context;
-    const docFilter = `d.deleted_at IS NULL AND (? IS NULL OR d.project_id = ?)
+export function searchDocumentsRanked(context: SearchEntityContext): {
+    lists: Array<Array<RankedIdItem<SearchResult>>>;
+    weights: number[];
+} {
+    const { db, filters, plan, tagName, after, before, includeArchived, hasText, limit, runSafeFts } =
+        context;
+    const params: unknown[] = [];
+    const projClause = projectScopeClause('d.project_id', context, params);
+    const archivedClause = includeArchived ? '1 = 1' : 'd.archived_at IS NULL';
+    const docFilter = `d.deleted_at IS NULL AND d.is_encrypted = 0 AND ${archivedClause} AND ${projClause}
         AND (? IS NULL OR EXISTS (SELECT 1 FROM entity_tags et JOIN tags tg ON tg.id = et.tag_id WHERE et.entity_type = 'document' AND et.entity_id = d.id AND tg.name = ? COLLATE NOCASE))
         AND (? IS NULL OR d.extension = ?) AND (? IS NULL OR d.updated_at >= ?) AND (? IS NULL OR d.updated_at < ?)`;
-    const docParams = [
-        projectParam,
-        projectParam,
+    params.push(
         tagName,
         tagName,
         filters.extension ?? null,
@@ -272,179 +341,138 @@ export function searchDocuments(context: WorkspaceSearchContext): void {
         after,
         before,
         before,
-    ];
-    const mapDocRow = (row: Record<string, unknown>, baseScore: number) => {
-        const bm25 = Number(row['score'] ?? 0);
-        const title = String(row['title']);
-        const excerpt = String(row['excerpt'] ?? '');
-        const overlap = hasText ? context.tokenOverlapBonus(title, excerpt, plan.contentTokens) : 0;
-        context.recordHit(
-            {
-                id: String(row['id']),
-                type: 'document',
-                title,
-                excerpt,
-                projectId: row['project_id'] ? String(row['project_id']) : null,
-                updatedAt: String(row['updated_at']),
-            },
-            baseScore + Math.min(40, Math.max(0, -bm25)) + overlap,
-        );
-    };
+    );
+    const mapDoc = (r: Record<string, unknown>): RankedIdItem<SearchResult> => ({
+        key: `document:${String(r['id'])}`,
+        item: {
+            id: String(r['id']),
+            type: 'document',
+            title: String(r['title']),
+            excerpt: String(r['excerpt'] ?? ''),
+            projectId: r['project_id'] ? String(r['project_id']) : null,
+            updatedAt: String(r['updated_at']),
+            archived: Boolean(r['archived_at']),
+        },
+    });
     if (!hasText) {
         const rows = db
             .prepare(
-                `SELECT d.id, d.project_id, d.title, d.updated_at, substr(d.extracted_text, 1, 180) AS excerpt, 0 AS score
-              FROM documents d WHERE ${docFilter} ORDER BY d.updated_at DESC LIMIT ?`,
+                `SELECT d.id, d.project_id, d.title, d.updated_at, d.archived_at, substr(d.extracted_text, 1, 180) AS excerpt
+                 FROM documents d WHERE ${docFilter} ORDER BY d.updated_at DESC LIMIT ?`,
             )
-            .all(...docParams, limit) as SearchRow;
-        for (const row of rows) mapDocRow(row, 0);
-        return;
+            .all(...params, limit) as SearchRow;
+        return { lists: [rows.map(mapDoc)], weights: [1] };
     }
-    const ftsSql = `SELECT d.id, d.project_id, d.title, d.updated_at,
-          snippet(document_search, 3, '<mark>', '</mark>', ' … ', 18) AS excerpt,
-          bm25(document_search, 0, 0, 6, 1) AS score
-          FROM document_search JOIN documents d ON d.id = document_search.document_id
-          WHERE document_search MATCH ? AND ${docFilter} ORDER BY score LIMIT ?`;
-    runFtsTiers(context, ftsSql, docParams, mapDocRow, () => {
-        const likeRows = db
-            .prepare(
-                `SELECT d.id, d.project_id, d.title, d.updated_at, substr(d.extracted_text, 1, 200) AS excerpt, 0 AS score
-                FROM documents d WHERE ${docFilter}
-                AND (lower(d.title) LIKE ? ESCAPE '\\' OR lower(d.original_name) LIKE ? ESCAPE '\\' OR lower(d.extracted_text) LIKE ? ESCAPE '\\')
-                ORDER BY d.updated_at DESC LIMIT ?`,
-            )
-            .all(...docParams, escapedRaw, escapedRaw, escapedRaw, limit) as SearchRow;
-        for (const row of likeRows) mapDocRow(row, 420);
-    });
+    const ftsSql = `SELECT d.id, d.project_id, d.title, d.updated_at, d.archived_at,
+        snippet(document_search, -1, '<mark>', '</mark>', ' … ', 20) AS excerpt,
+        bm25(document_search, 0, 0, 8, 1) AS score
+        FROM document_search JOIN documents d ON d.id = document_search.document_id
+        WHERE document_search MATCH ? AND ${docFilter} ORDER BY score LIMIT ?`;
+    const rows = runSafeFts(
+        () => db.prepare(ftsSql).all(plan.contentFts || plan.strictFts, ...params, limit) as SearchRow,
+    );
+    return { lists: rows.length ? [rows.map(mapDoc)] : [], weights: rows.length ? [1.0] : [] };
 }
 
-export function searchContacts(context: WorkspaceSearchContext): void {
-    const { db, plan, projectParam, tagName, after, before, hasText, escapedRaw, limit } = context;
+export function searchContactsRanked(context: SearchEntityContext): {
+    lists: Array<Array<RankedIdItem<SearchResult>>>;
+    weights: number[];
+} {
+    const { db, plan, projectParam, tagName, after, before, hasText, limit, runSafeFts } = context;
     const contactFilter = `c.deleted_at IS NULL
         AND (? IS NULL OR EXISTS (SELECT 1 FROM project_contacts pc WHERE pc.contact_id = c.id AND pc.project_id = ?))
         AND (? IS NULL OR EXISTS (SELECT 1 FROM entity_tags et JOIN tags tg ON tg.id = et.tag_id WHERE et.entity_type = 'contact' AND et.entity_id = c.id AND tg.name = ? COLLATE NOCASE))
         AND (? IS NULL OR c.updated_at >= ?) AND (? IS NULL OR c.updated_at < ?)`;
-    const contactParams = [projectParam, projectParam, tagName, tagName, after, after, before, before];
-    const mapContactRow = (row: Record<string, unknown>, baseScore: number) => {
-        const bm25 = Number(row['score'] ?? 0);
-        const name = String(row['name']);
-        const attrs = cleanCustomAttributes(String(row['custom_attributes_json'] ?? '{}'));
-        const rawSnippet = String(row['excerpt'] ?? '')
-            .replace(/[{}"\\]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-        const excerpt = [
-            String(row['role'] ?? ''),
-            String(row['company'] ?? ''),
-            rawSnippet || String(row['notes'] ?? '').slice(0, 140),
-            attrs,
-        ]
-            .filter(Boolean)
-            .join(' · ')
-            .slice(0, 360);
-        const overlap = hasText ? context.tokenOverlapBonus(name, excerpt, plan.contentTokens) : 0;
-        context.recordHit(
-            {
-                id: String(row['id']),
-                type: 'contact',
-                title: name,
-                excerpt,
-                projectId: projectParam,
-                updatedAt: String(row['updated_at']),
-            },
-            baseScore + Math.min(40, Math.max(0, -bm25)) + overlap,
-        );
-    };
+    const params = [projectParam, projectParam, tagName, tagName, after, after, before, before];
+    const mapContact = (r: Record<string, unknown>): RankedIdItem<SearchResult> => ({
+        key: `contact:${String(r['id'])}`,
+        item: {
+            id: String(r['id']),
+            type: 'contact',
+            title: String(r['name']),
+            excerpt: [String(r['role'] ?? ''), String(r['company'] ?? ''), String(r['excerpt'] ?? '')]
+                .filter(Boolean)
+                .join(' · ')
+                .slice(0, 240),
+            projectId: projectParam,
+            updatedAt: String(r['updated_at']),
+        },
+    });
     if (!hasText) {
         const rows = db
             .prepare(
-                `SELECT c.id, c.name, c.company, c.role, c.notes, c.custom_attributes_json, c.updated_at,
-              substr(c.notes, 1, 180) AS excerpt, 0 AS score FROM contacts c
-              WHERE ${contactFilter} ORDER BY c.updated_at DESC LIMIT ?`,
+                `SELECT c.id, c.name, c.company, c.role, c.updated_at, substr(c.notes, 1, 180) AS excerpt
+                 FROM contacts c WHERE ${contactFilter} ORDER BY c.updated_at DESC LIMIT ?`,
             )
-            .all(...contactParams, limit) as SearchRow;
-        for (const row of rows) mapContactRow(row, 0);
-        return;
+            .all(...params, limit) as SearchRow;
+        return { lists: [rows.map(mapContact)], weights: [1] };
     }
-    const ftsSql = `SELECT c.id, c.name, c.company, c.role, c.notes, c.custom_attributes_json, c.updated_at,
-          snippet(contact_search, -1, '<mark>', '</mark>', ' … ', 18) AS excerpt,
-          bm25(contact_search, 0, 5, 2, 1, 1, 1, 1, 1) AS score
-          FROM contact_search JOIN contacts c ON c.id = contact_search.contact_id
-          WHERE contact_search MATCH ? AND ${contactFilter} ORDER BY score LIMIT ?`;
-    runFtsTiers(context, ftsSql, contactParams, mapContactRow, () => {
-        const likeRows = db
-            .prepare(
-                `SELECT c.id, c.name, c.company, c.role, c.notes, c.custom_attributes_json, c.updated_at,
-                c.notes AS excerpt, 0 AS score
-                FROM contacts c WHERE ${contactFilter}
-                AND (lower(c.name) LIKE ? ESCAPE '\\' OR lower(c.company) LIKE ? ESCAPE '\\' OR lower(c.role) LIKE ? ESCAPE '\\'
-                  OR lower(c.email) LIKE ? ESCAPE '\\' OR lower(c.phone) LIKE ? ESCAPE '\\' OR lower(c.notes) LIKE ? ESCAPE '\\' OR lower(c.custom_attributes_json) LIKE ? ESCAPE '\\')
-                ORDER BY c.updated_at DESC LIMIT ?`,
-            )
-            .all(
-                ...contactParams,
-                escapedRaw,
-                escapedRaw,
-                escapedRaw,
-                escapedRaw,
-                escapedRaw,
-                escapedRaw,
-                escapedRaw,
-                limit,
-            ) as SearchRow;
-        for (const row of likeRows) mapContactRow(row, 430);
-    });
+    const ftsSql = `SELECT c.id, c.name, c.company, c.role, c.updated_at,
+        snippet(contact_search, -1, '<mark>', '</mark>', ' … ', 18) AS excerpt,
+        bm25(contact_search, 0, 8, 3, 2, 2, 1, 1, 1) AS score
+        FROM contact_search JOIN contacts c ON c.id = contact_search.contact_id
+        WHERE contact_search MATCH ? AND ${contactFilter} ORDER BY score LIMIT ?`;
+    const rows = runSafeFts(
+        () => db.prepare(ftsSql).all(plan.contentFts || plan.strictFts, ...params, limit) as SearchRow,
+    );
+    return { lists: rows.length ? [rows.map(mapContact)] : [], weights: rows.length ? [1.0] : [] };
 }
 
-export function searchProjects(context: WorkspaceSearchContext): void {
-    const { db, plan, projectParam, tagName, after, before, hasText, escapedRaw, limit } = context;
-    const projFilter = `p.deleted_at IS NULL AND (? IS NULL OR p.id = ?)
+export function searchProjectsRanked(context: SearchEntityContext): {
+    lists: Array<Array<RankedIdItem<SearchResult>>>;
+    weights: number[];
+} {
+    const { db, plan, tagName, after, before, hasText, limit, runSafeFts } = context;
+    const params: unknown[] = [];
+    const projClause = projectScopeClause('p.id', context, params);
+    const projFilter = `p.deleted_at IS NULL AND ${projClause}
         AND (? IS NULL OR EXISTS (SELECT 1 FROM entity_tags et JOIN tags tg ON tg.id = et.tag_id WHERE et.entity_type = 'project' AND et.entity_id = p.id AND tg.name = ? COLLATE NOCASE))
         AND (? IS NULL OR p.updated_at >= ?) AND (? IS NULL OR p.updated_at < ?)`;
-    const projParams = [projectParam, projectParam, tagName, tagName, after, after, before, before];
-    const tokenClauses =
-        hasText && !plan.hasUnknownOperator && plan.contentTokens.length
-            ? plan.contentTokens.map(
-                  () => "(lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.description) LIKE ? ESCAPE '\\')",
-              )
-            : [];
-    const tokenLikeParams =
-        hasText && !plan.hasUnknownOperator
-            ? plan.contentTokens.flatMap((tok) => {
-                  const p = `%${escapeLikeQuery(tok)}%`;
-                  return [p, p];
-              })
-            : [];
-    const rows = hasText
-        ? (db
-              .prepare(
-                  `SELECT p.id, p.name, p.description, p.updated_at FROM projects p
-                WHERE ${projFilter} AND (
-                  lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.description) LIKE ? ESCAPE '\\'
-                  ${tokenClauses.length ? `OR (${tokenClauses.join(' AND ')})` : ''}
-                ) ORDER BY p.updated_at DESC LIMIT ?`,
-              )
-              .all(...projParams, escapedRaw, escapedRaw, ...tokenLikeParams, limit) as SearchRow)
-        : (db
-              .prepare(
-                  `SELECT p.id, p.name, p.description, p.updated_at FROM projects p
-                WHERE ${projFilter} ORDER BY p.updated_at DESC LIMIT ?`,
-              )
-              .all(...projParams, limit) as SearchRow);
-    for (const row of rows) {
-        const name = String(row['name']);
-        const description = String(row['description'] ?? '');
-        const base = hasText ? 720 + context.tokenOverlapBonus(name, description, plan.contentTokens) : 0;
-        context.recordHit(
-            {
-                id: String(row['id']),
-                type: 'project',
-                title: name,
-                excerpt: description.slice(0, 180),
-                projectId: String(row['id']),
-                updatedAt: String(row['updated_at']),
-            },
-            base,
-        );
+    params.push(tagName, tagName, after, after, before, before);
+    const mapProj = (r: Record<string, unknown>): RankedIdItem<SearchResult> => ({
+        key: `project:${String(r['id'])}`,
+        item: {
+            id: String(r['id']),
+            type: 'project',
+            title: String(r['name']),
+            excerpt: String(r['excerpt'] ?? r['description'] ?? '').slice(0, 180),
+            projectId: String(r['id']),
+            updatedAt: String(r['updated_at']),
+            lifecycleStatus: String(r['status'] ?? ''),
+        },
+    });
+    if (!hasText) {
+        const rows = db
+            .prepare(
+                `SELECT p.id, p.name, p.status, p.description, p.updated_at FROM projects p
+                 WHERE ${projFilter} ORDER BY p.updated_at DESC LIMIT ?`,
+            )
+            .all(...params, limit) as SearchRow;
+        return { lists: [rows.map(mapProj)], weights: [1] };
     }
+    const ftsSql = `SELECT p.id, p.name, p.status, p.description, p.updated_at,
+        snippet(project_search, -1, '<mark>', '</mark>', ' … ', 18) AS excerpt,
+        bm25(project_search, 0, 10, 6, 2) AS score
+        FROM project_search JOIN projects p ON p.id = project_search.project_id
+        WHERE project_search MATCH ? AND ${projFilter} ORDER BY score LIMIT ?`;
+    const rows = runSafeFts(
+        () => db.prepare(ftsSql).all(plan.contentFts || plan.strictFts, ...params, limit) as SearchRow,
+    );
+    return { lists: rows.length ? [rows.map(mapProj)] : [], weights: rows.length ? [1.2] : [] };
+}
+
+export function countHiddenNotes(
+    db: Database.Database,
+    projectId: string | null,
+): { archived: number; locked: number } {
+    const row = db
+        .prepare(
+            `SELECT
+                coalesce(sum(CASE WHEN archived_at IS NOT NULL AND locked = 0 THEN 1 ELSE 0 END), 0) AS archived,
+                coalesce(sum(CASE WHEN locked = 1 THEN 1 ELSE 0 END), 0) AS locked
+             FROM notes
+             WHERE deleted_at IS NULL AND (? IS NULL OR project_id = ?)`,
+        )
+        .get(projectId, projectId) as { archived: number; locked: number };
+    return { archived: Number(row?.archived ?? 0), locked: Number(row?.locked ?? 0) };
 }

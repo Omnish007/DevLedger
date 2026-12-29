@@ -100,9 +100,9 @@ export function NoteEditorToolbar({
     ];
 
     return (
-        <div className="notes-editor-toolbar shrink-0 px-5 py-1.5 sm:px-6">
+        <div className="notes-editor-toolbar shrink-0 px-4 py-1 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-0.5">
+                <div className="flex flex-wrap items-center gap-1">
                     <ButtonGroup className="flex-wrap">
                         {actions.map((item) => {
                             const Icon = item.icon;
@@ -112,7 +112,7 @@ export function NoteEditorToolbar({
                                     type="button"
                                     variant={item.active ? 'secondary' : 'ghost'}
                                     size="icon"
-                                    className="size-8"
+                                    className="size-7.5"
                                     title={item.label}
                                     aria-label={item.label}
                                     onClick={item.run}
@@ -122,6 +122,7 @@ export function NoteEditorToolbar({
                             );
                         })}
                     </ButtonGroup>
+                    <span className="mx-0.5 h-4 w-px bg-border/80" aria-hidden="true" />
                     <NoteTableToolbarMenu editor={activeEditor} inTable={Boolean(editorFlags?.inTable)} />
                 </div>
                 <div className="flex items-center gap-1">

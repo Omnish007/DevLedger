@@ -221,7 +221,16 @@ test('seeded overhaul suite exercises dropdowns, calendar, alert modals, task in
     // 4. Notes: SmartDateInsert Calendar + Table Column & Row Live Drag Resize Preview
     await page.getByRole('button', { name: 'Notes', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Notes', level: 1 })).toBeVisible();
-    await page.getByRole('button', { name: tableNoteTitle }).first().click();
+    const projectNode = page.getByRole('treeitem', { name: new RegExp(projectA) }).first();
+    if (await projectNode.isVisible()) {
+        if ((await projectNode.getAttribute('aria-expanded')) === 'false') await projectNode.click();
+        await page
+            .getByRole('treeitem', { name: new RegExp(tableNoteTitle) })
+            .first()
+            .click();
+    } else {
+        await page.getByRole('button', { name: tableNoteTitle }).first().click();
+    }
 
     // Verify SmartDateInsert calendar popover inside Notes toolbar
     await page.getByRole('button', { name: 'Insert smart date' }).click();
@@ -262,7 +271,7 @@ test('seeded overhaul suite exercises dropdowns, calendar, alert modals, task in
 
     // Row bottom edge drag preview (before releasing mouse!)
     await firstCell.click();
-    const rowDivider = page.getByRole('separator', { name: 'Resize row 1' });
+    const rowDivider = page.getByRole('separator', { name: 'Resize row 1', exact: true });
     await expect(rowDivider).toBeVisible();
     const rowBox = await rowDivider.boundingBox();
     expect(rowBox).not.toBeNull();

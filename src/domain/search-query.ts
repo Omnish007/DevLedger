@@ -1,12 +1,14 @@
 export interface ParsedSearchQuery {
     text: string;
     project?: string | undefined;
+    folder?: string | undefined;
     tag?: string | undefined;
     entityType?: 'project' | 'note' | 'task' | 'document' | 'contact' | undefined;
     extension?: string | undefined;
     status?: 'blocked' | 'overdue' | 'completed' | 'in_progress' | undefined;
     after?: string | undefined;
     before?: string | undefined;
+    includeArchived?: boolean | undefined;
 }
 
 function validDate(value: string): boolean {
@@ -24,6 +26,15 @@ export function parseSearchQuery(query: string): ParsedSearchQuery {
         const project = /^p:(.+)$/i.exec(token);
         if (project) {
             parsed.project = project[1]!.replace(/^"|"$/g, '').trim();
+            continue;
+        }
+        const folder = /^folder:(.+)$/i.exec(token);
+        if (folder) {
+            parsed.folder = folder[1]!.replace(/^"|"$/g, '').trim();
+            continue;
+        }
+        if (/^archived:(?:true|yes|1)$/i.test(token)) {
+            parsed.includeArchived = true;
             continue;
         }
         if (token.startsWith('#') && /^#[\p{L}\p{N}_-]{1,64}$/u.test(token)) {
@@ -61,10 +72,12 @@ export function parseSearchQuery(query: string): ParsedSearchQuery {
             parsed.before = before[1]!;
             continue;
         }
-        words.push(token.replace(/^"|"$/g, ''));
+        // Keep exact quoted phrases intact so FTS5 phrase matching works cleanly.
+        words.push(token);
     }
     parsed.text = words.join(' ').trim();
     if (parsed.project && parsed.project.length > 160) throw new Error('Project filter is too long.');
+    if (parsed.folder && parsed.folder.length > 240) throw new Error('Folder filter is too long.');
     if (parsed.tag && parsed.tag.length > 64) throw new Error('Tag filter is too long.');
     return parsed;
 }

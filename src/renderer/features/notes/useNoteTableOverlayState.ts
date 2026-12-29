@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useEditorState, type Editor } from '@tiptap/react';
+import { buildSafeCellPreviewHtml, type TableCellHoverPreviewData } from './NoteTableCellHoverPreview';
+import { syncCellOverflowFlag } from './note-table-cell-view';
 import type { TableDragIndicator } from './NoteTableDragPreview';
 
 export interface ColDivider {
@@ -35,15 +37,87 @@ export interface ActiveTableTarget {
     cellEl: HTMLTableCellElement;
 }
 
+interface CellSelectionLike {
+    $anchorCell?: { pos: number };
+    $headCell?: { pos: number };
+    ranges?: readonly unknown[];
+}
+
+function isMultiCellSelection(editor: Editor | null): boolean {
+    if (!editor || editor.isDestroyed) return false;
+    const sel = editor.state.selection as CellSelectionLike;
+    return Boolean(sel.$anchorCell && sel.$headCell && sel.$anchorCell.pos !== sel.$headCell.pos);
+}
+
+function getSelectedCellCount(editor: Editor | null): number {
+    if (!editor || editor.isDestroyed) return 0;
+    const sel = editor.state.selection as CellSelectionLike;
+    if (!sel.$anchorCell || !sel.$headCell || sel.$anchorCell.pos === sel.$headCell.pos) return 0;
+    return Array.isArray(sel.ranges) ? sel.ranges.length : 0;
+}
+
 function findSelectionCell(editor: Editor | null): HTMLTableCellElement | null {
     if (!editor || editor.isDestroyed || !editor.isActive('table')) return null;
     try {
-        const { node } = editor.view.domAtPos(editor.state.selection.from);
+        const from = editor.state.selection.from;
+        const { node } = editor.view.domAtPos(from);
         const element = node instanceof HTMLElement ? node : node.parentElement;
-        return element?.closest<HTMLTableCellElement>('td, th') ?? null;
+        const direct = element?.closest<HTMLTableCellElement>('td, th');
+        if (direct) return direct;
+        // Fallback when selection sits at a cell boundary inside contentDOM wrapper.
+        const nextPos = Math.min(editor.state.doc.content.size, from + 1);
+        const fallbackNode = editor.view.domAtPos(nextPos).node;
+        const fallbackEl = fallbackNode instanceof HTMLElement ? fallbackNode : fallbackNode.parentElement;
+        return fallbackEl?.closest<HTMLTableCellElement>('td, th') ?? null;
     } catch {
         return null;
     }
+}
+
+function syncActiveCellAttribute(
+    canvas: HTMLDivElement | null,
+    activeCell: HTMLTableCellElement | null,
+): boolean {
+    if (!canvas) return false;
+    let changed = false;
+    const prevCells = canvas.querySelectorAll<HTMLTableCellElement>('[data-active-cell="true"]');
+    for (let i = 0; i < prevCells.length; i += 1) {
+        const prev = prevCells[i]!;
+        if (prev !== activeCell) {
+            prev.removeAttribute('data-active-cell');
+            const clip = prev.querySelector<HTMLDivElement>(':scope > .note-cell-clip');
+            if (clip) {
+                clip.scrollTop = 0;
+                clip.scrollLeft = 0;
+                syncCellOverflowFlag(prev, clip);
+            }
+            changed = true;
+        }
+    }
+    if (activeCell && activeCell.getAttribute('data-active-cell') !== 'true') {
+        activeCell.setAttribute('data-active-cell', 'true');
+        changed = true;
+    }
+    // Also unwind any focus-driven scroll offset left inside inactive clipped cells (e.g. after drag-select).
+    const clips = canvas.querySelectorAll<HTMLDivElement>(
+        '.prose-editor td:not([data-active-cell="true"]) > .note-cell-clip, .prose-editor th:not([data-active-cell="true"]) > .note-cell-clip',
+    );
+    for (let i = 0; i < clips.length; i += 1) {
+        const clip = clips[i]!;
+        if (clip.scrollTop !== 0) clip.scrollTop = 0;
+        if (clip.scrollLeft !== 0) clip.scrollLeft = 0;
+    }
+    return changed;
+}
+
+function isPointNearTable(tableEl: HTMLTableElement, clientX: number, clientY: number): boolean {
+    const rect = tableEl.getBoundingClientRect();
+    return (
+        clientX >= rect.left - 34 &&
+        clientX <= rect.right + 34 &&
+        clientY >= rect.top - 42 &&
+        clientY <= rect.bottom + 38
+    );
 }
 
 export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefObject<HTMLDivElement | null>) {
@@ -52,12 +126,26 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
     const [colMenuOpen, setColMenuOpen] = useState(false);
     const [rowMenuOpen, setRowMenuOpen] = useState(false);
     const [dragIndicator, setDragIndicator] = useState<TableDragIndicator | null>(null);
+    const [hoverPreview, setHoverPreview] = useState<TableCellHoverPreviewData | null>(null);
+    const [isPointerSelectingInCell, setIsPointerSelectingInCell] = useState(false);
 
     const hideTimerRef = useRef<number | null>(null);
+    const previewTimerRef = useRef<number | null>(null);
+    const hoveredCellRef = useRef<HTMLTableCellElement | null>(null);
     const openMenuRef = useRef(false);
     const isDraggingRef = useRef(false);
+    const pointerDownInCellRef = useRef(false);
     const dragCleanupRef = useRef<(() => void) | null>(null);
     openMenuRef.current = colMenuOpen || rowMenuOpen;
+
+    const clearPreview = useCallback(() => {
+        if (previewTimerRef.current !== null) {
+            window.clearTimeout(previewTimerRef.current);
+            previewTimerRef.current = null;
+        }
+        hoveredCellRef.current = null;
+        setHoverPreview(null);
+    }, []);
 
     const closeMenus = useCallback(() => {
         openMenuRef.current = false;
@@ -74,6 +162,10 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         () => () => {
             dragCleanupRef.current?.();
             dragCleanupRef.current = null;
+            if (previewTimerRef.current !== null) {
+                window.clearTimeout(previewTimerRef.current);
+                previewTimerRef.current = null;
+            }
         },
         [],
     );
@@ -82,6 +174,8 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         editor,
         selector: ({ editor: instance }) => ({
             inTable: Boolean(instance && !instance.isDestroyed && instance.isActive('table')),
+            isMultiCell: isMultiCellSelection(instance),
+            selectedCellCount: getSelectedCellCount(instance),
             canMerge: Boolean(instance && !instance.isDestroyed && instance.can().mergeCells()),
             canSplit: Boolean(instance && !instance.isDestroyed && instance.can().splitCell()),
         }),
@@ -97,11 +191,19 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
     const scheduleHide = useCallback(() => {
         clearHideTimer();
         hideTimerRef.current = window.setTimeout(() => {
-            if (openMenuRef.current || isDraggingRef.current) return;
+            hideTimerRef.current = null;
+            if (openMenuRef.current || isDraggingRef.current || pointerDownInCellRef.current) return;
             const selCell = findSelectionCell(editor);
             const selTable = selCell?.closest('table') ?? null;
-            if (selCell && selTable) setActiveTarget({ tableEl: selTable, cellEl: selCell });
-            else setActiveTarget(null);
+            if (selCell && selTable) {
+                setActiveTarget((prev) =>
+                    prev?.tableEl === selTable && prev.cellEl === selCell
+                        ? prev
+                        : { tableEl: selTable, cellEl: selCell },
+                );
+            } else {
+                setActiveTarget(null);
+            }
         }, 180);
     }, [clearHideTimer, editor]);
 
@@ -151,6 +253,11 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
                 top: rRect.bottom - canvasRect.top,
                 height: rRect.height,
             });
+            for (let c = 0; c < tr.cells.length; c++) {
+                const cell = tr.cells[c]!;
+                const clip = cell.querySelector<HTMLDivElement>(':scope > .note-cell-clip');
+                if (clip) syncCellOverflowFlag(cell, clip);
+            }
         }
 
         let colIndex = 0;
@@ -177,65 +284,238 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         });
     }, [activeTarget, canvasRef]);
 
+    const measureRef = useRef(measure);
+    measureRef.current = measure;
+
+    const activeTargetRef = useRef<ActiveTableTarget | null>(activeTarget);
+    activeTargetRef.current = activeTarget;
+
     useEffect(() => {
         measure();
         if (!activeTarget) return;
         let rafId: number | null = null;
-        const onScrollOrResize = () => {
+        const scheduleMeasureFromEvent = () => {
             if (rafId !== null) window.cancelAnimationFrame(rafId);
             rafId = window.requestAnimationFrame(() => {
                 rafId = null;
-                measure();
+                measureRef.current();
             });
         };
+        const onScrollOrResize = () => {
+            clearPreview();
+            scheduleMeasureFromEvent();
+        };
+        const initialRect = activeTarget.tableEl.getBoundingClientRect();
+        let lastWidth = Math.round(initialRect.width);
+        let lastHeight = Math.round(initialRect.height);
+        const observer = new ResizeObserver(() => {
+            const nextRect = activeTarget.tableEl.getBoundingClientRect();
+            const nextWidth = Math.round(nextRect.width);
+            const nextHeight = Math.round(nextRect.height);
+            // Ignore ResizeObserver's initial fire right after observe() so hover preview timers stay alive.
+            if (nextWidth !== lastWidth || nextHeight !== lastHeight) {
+                lastWidth = nextWidth;
+                lastHeight = nextHeight;
+                clearPreview();
+            }
+            scheduleMeasureFromEvent();
+        });
         window.addEventListener('resize', onScrollOrResize);
         const scrollParent = canvasRef.current?.closest('.notes-editor-scroll');
         scrollParent?.addEventListener('scroll', onScrollOrResize, { passive: true });
-        const observer = new ResizeObserver(onScrollOrResize);
         observer.observe(activeTarget.tableEl);
+        for (let r = 0; r < activeTarget.tableEl.rows.length; r += 1) {
+            observer.observe(activeTarget.tableEl.rows[r]!);
+        }
         return () => {
             if (rafId !== null) window.cancelAnimationFrame(rafId);
             window.removeEventListener('resize', onScrollOrResize);
             scrollParent?.removeEventListener('scroll', onScrollOrResize);
             observer.disconnect();
         };
-    }, [activeTarget, canvasRef, measure]);
+    }, [activeTarget, canvasRef, clearPreview, measure]);
 
     useEffect(() => {
         if (!editor || editor.isDestroyed) return;
+        const canvas = canvasRef.current;
         let rafId: number | null = null;
+        let upRafId: number | null = null;
+
+        const scheduleMeasure = () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            rafId = window.requestAnimationFrame(() => {
+                rafId = null;
+                measureRef.current();
+            });
+        };
+
+        const applyActiveCell = () => {
+            if (isDraggingRef.current || pointerDownInCellRef.current) return;
+            if (isMultiCellSelection(editor)) {
+                const changed = syncActiveCellAttribute(canvas, null);
+                clearPreview();
+                if (changed) {
+                    measureRef.current();
+                    scheduleMeasure();
+                }
+                return;
+            }
+            const selCell = findSelectionCell(editor);
+            const changed = syncActiveCellAttribute(canvas, selCell);
+            if (selCell && hoveredCellRef.current === selCell) clearPreview();
+            if (changed) {
+                measureRef.current();
+                scheduleMeasure();
+            }
+        };
+
         const syncFromEditor = () => {
+            applyActiveCell();
             if (openMenuRef.current || isDraggingRef.current) return;
             const selCell = findSelectionCell(editor);
             const selTable = selCell?.closest('table') ?? null;
             if (selCell && selTable) {
-                setActiveTarget({ tableEl: selTable, cellEl: selCell });
+                setActiveTarget((prev) =>
+                    prev?.tableEl === selTable && prev.cellEl === selCell
+                        ? prev
+                        : { tableEl: selTable, cellEl: selCell },
+                );
             } else if (!hideTimerRef.current) {
-                setActiveTarget((prev) => (prev && canvasRef.current?.contains(prev.tableEl) ? prev : null));
+                setActiveTarget((prev) => (prev && canvas?.contains(prev.tableEl) ? prev : null));
             }
-            if (rafId !== null) window.cancelAnimationFrame(rafId);
-            rafId = window.requestAnimationFrame(() => {
-                rafId = null;
-                measure();
+            scheduleMeasure();
+        };
+
+        // Defer expanding the clicked cell until mouseup and disable overlay pointer events while
+        // dragging inside cells so multi-cell selection glides cleanly across row/column borders.
+        const onMouseDown = (event: MouseEvent) => {
+            if (event.button !== 0) return;
+            clearPreview();
+            const target = event.target as HTMLElement | null;
+            if (target?.closest('[data-table-overlay="true"]')) return;
+            if (target?.closest('.prose-editor td, .prose-editor th')) {
+                pointerDownInCellRef.current = true;
+                setIsPointerSelectingInCell(true);
+            }
+        };
+
+        const endPointerSelection = () => {
+            if (!pointerDownInCellRef.current) return;
+            pointerDownInCellRef.current = false;
+            setIsPointerSelectingInCell(false);
+            if (upRafId !== null) window.cancelAnimationFrame(upRafId);
+            upRafId = window.requestAnimationFrame(() => {
+                upRafId = null;
+                applyActiveCell();
+                measureRef.current();
             });
         };
+
+        const onBlur = () => {
+            endPointerSelection();
+            clearPreview();
+            window.requestAnimationFrame(() => {
+                if (!editor.isDestroyed && !editor.isFocused && !openMenuRef.current) {
+                    const activeEl = document.activeElement;
+                    if (!activeEl || !canvas?.contains(activeEl)) {
+                        if (syncActiveCellAttribute(canvas, null)) {
+                            measureRef.current();
+                        }
+                    }
+                }
+            });
+        };
+
+        syncFromEditor();
+        canvas?.addEventListener('mousedown', onMouseDown, true);
+        window.addEventListener('mouseup', endPointerSelection, true);
+        window.addEventListener('dragend', endPointerSelection, true);
+        window.addEventListener('pointercancel', endPointerSelection, true);
         editor.on('selectionUpdate', syncFromEditor);
         editor.on('transaction', syncFromEditor);
+        editor.on('focus', syncFromEditor);
+        editor.on('blur', onBlur);
         return () => {
             if (rafId !== null) window.cancelAnimationFrame(rafId);
+            if (upRafId !== null) window.cancelAnimationFrame(upRafId);
+            canvas?.removeEventListener('mousedown', onMouseDown, true);
+            window.removeEventListener('mouseup', endPointerSelection, true);
+            window.removeEventListener('dragend', endPointerSelection, true);
+            window.removeEventListener('pointercancel', endPointerSelection, true);
             editor.off('selectionUpdate', syncFromEditor);
             editor.off('transaction', syncFromEditor);
+            editor.off('focus', syncFromEditor);
+            editor.off('blur', onBlur);
+            syncActiveCellAttribute(canvas, null);
         };
-    }, [canvasRef, editor, measure]);
+    }, [canvasRef, clearPreview, editor]);
+
+    useEffect(() => {
+        if (colMenuOpen || rowMenuOpen) clearPreview();
+    }, [colMenuOpen, rowMenuOpen, clearPreview]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
+
+        const schedulePreviewForCell = (cell: HTMLTableCellElement) => {
+            if (
+                isDraggingRef.current ||
+                pointerDownInCellRef.current ||
+                openMenuRef.current ||
+                isMultiCellSelection(editor) ||
+                cell.getAttribute('data-active-cell') === 'true'
+            ) {
+                clearPreview();
+                return;
+            }
+            const clip = cell.querySelector<HTMLDivElement>(':scope > .note-cell-clip');
+            if (!clip || !syncCellOverflowFlag(cell, clip)) {
+                clearPreview();
+                return;
+            }
+            if (hoveredCellRef.current === cell) return;
+            clearPreview();
+            hoveredCellRef.current = cell;
+            previewTimerRef.current = window.setTimeout(() => {
+                previewTimerRef.current = null;
+                if (
+                    hoveredCellRef.current !== cell ||
+                    isDraggingRef.current ||
+                    pointerDownInCellRef.current ||
+                    openMenuRef.current ||
+                    isMultiCellSelection(editor) ||
+                    cell.getAttribute('data-active-cell') === 'true' ||
+                    !canvas.contains(cell)
+                ) {
+                    return;
+                }
+                const liveClip = cell.querySelector<HTMLDivElement>(':scope > .note-cell-clip');
+                if (!liveClip || !syncCellOverflowFlag(cell, liveClip)) return;
+                const html = buildSafeCellPreviewHtml(liveClip);
+                if (!html.trim()) return;
+                const rect = cell.getBoundingClientRect();
+                setHoverPreview({
+                    html,
+                    rect: {
+                        left: rect.left,
+                        top: rect.top,
+                        right: rect.right,
+                        bottom: rect.bottom,
+                        width: rect.width,
+                        height: rect.height,
+                    },
+                    isHeader: cell.tagName === 'TH',
+                });
+            }, 180);
+        };
+
         const onMouseMove = (event: MouseEvent) => {
-            if (isDraggingRef.current) return;
+            if (isDraggingRef.current || pointerDownInCellRef.current) return;
             const target = event.target as HTMLElement | null;
             if (target?.closest('[data-table-overlay="true"]')) {
                 clearHideTimer();
+                clearPreview();
                 return;
             }
             const cell = target?.closest<HTMLTableCellElement>('.prose-editor td, .prose-editor th');
@@ -249,22 +529,41 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
                             : { tableEl: table, cellEl: cell },
                     );
                 }
-            } else {
-                scheduleHide();
+                schedulePreviewForCell(cell);
+                return;
             }
+            clearPreview();
+            // Keep overlay controls visible across the small padding gaps between table edges and handles.
+            const currentTable = activeTargetRef.current?.tableEl;
+            if (
+                currentTable &&
+                canvas.contains(currentTable) &&
+                isPointNearTable(currentTable, event.clientX, event.clientY)
+            ) {
+                clearHideTimer();
+                return;
+            }
+            scheduleHide();
         };
-        const onMouseLeave = () => scheduleHide();
+
+        const onMouseLeave = () => {
+            clearPreview();
+            scheduleHide();
+        };
+
         canvas.addEventListener('mousemove', onMouseMove, { passive: true });
         canvas.addEventListener('mouseleave', onMouseLeave);
         return () => {
             clearHideTimer();
+            clearPreview();
             canvas.removeEventListener('mousemove', onMouseMove);
             canvas.removeEventListener('mouseleave', onMouseLeave);
         };
-    }, [canvasRef, clearHideTimer, scheduleHide]);
+    }, [canvasRef, clearHideTimer, clearPreview, editor, scheduleHide]);
 
     return {
         activeTarget,
+        setActiveTarget,
         metrics,
         colMenuOpen,
         setColMenuOpen,
@@ -274,6 +573,9 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         dragIndicator,
         setDragIndicator,
         isDraggingRef,
+        isPointerSelectingInCell,
+        hoverPreview,
+        clearPreview,
         registerDragCleanup,
         selectionState,
         clearHideTimer,

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import type { ActivityRecord, BackgroundJobRecord, PageResult } from '@shared/contracts';
+import { PageControls } from '@/components/shared/PageControls';
+import { SystemSettingsSkeleton } from '@/components/shared/PageSkeletons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { PageControls } from '@/components/shared/PageControls';
-import { formatDate, formatRelative, friendlyError } from '@/lib/utils';
+import { cn, formatDate, formatRelative, friendlyError } from '@/lib/utils';
 
 const JOB_LABELS: Record<string, string> = {
     'search.rebuild': 'Search index rebuild',
@@ -20,6 +20,34 @@ const JOB_LABELS: Record<string, string> = {
     'ai.summarize': 'AI summary',
     'notifications.deliver': 'Reminder delivery',
 };
+
+const MAINTENANCE_ACTIONS = [
+    {
+        kind: 'search.rebuild',
+        title: 'Search index rebuild',
+        description: 'Recreate FTS5 tables across notes, tasks, contacts, and documents.',
+        button: 'Rebuild search index',
+    },
+    {
+        kind: 'storage.audit',
+        title: 'Storage integrity audit',
+        description: 'Verify SHA-256 object checksums for all imported files.',
+        button: 'Audit document storage',
+    },
+    {
+        kind: 'maintenance.optimize',
+        title: 'Database optimization',
+        description: 'Compact WAL frames and refresh SQLite query planner statistics.',
+        button: 'Optimize database',
+    },
+] as const;
+
+function jobStatusDot(status: BackgroundJobRecord['status']): string {
+    if (status === 'succeeded') return 'bg-success';
+    if (status === 'failed') return 'bg-danger';
+    if (status === 'running') return 'bg-warning';
+    return 'bg-muted-foreground/45';
+}
 
 export function SettingsSystemTab() {
     const [activityOffset, setActivityOffset] = useState(0);
@@ -38,6 +66,7 @@ export function SettingsSystemTab() {
         offset: 0,
         hasMore: false,
     });
+    const [loaded, setLoaded] = useState(false);
     const [busy, setBusy] = useState(false);
     const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
     const [notice, setNotice] = useState('');
@@ -58,6 +87,8 @@ export function SettingsSystemTab() {
         } catch (caught) {
             if (requestId !== refreshRequestRef.current) return;
             setError(friendlyError(caught, 'Workspace diagnostics could not be loaded.'));
+        } finally {
+            if (requestId === refreshRequestRef.current) setLoaded(true);
         }
     }, [activityOffset, jobsOffset]);
 
@@ -107,8 +138,10 @@ export function SettingsSystemTab() {
         }
     }
 
+    if (!loaded) return <SystemSettingsSkeleton />;
+
     return (
-        <div className="space-y-5 text-xs">
+        <div className="space-y-6">
             {error && (
                 <Alert variant="destructive">
                     <AlertTriangle className="size-4" />
@@ -122,92 +155,73 @@ export function SettingsSystemTab() {
                 </Alert>
             )}
 
-            <section className="workspace-surface space-y-4 p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/75 pb-3.5">
-                    <div className="space-y-0.5">
-                        <h2 className="text-sm font-semibold">Workspace maintenance & background jobs</h2>
-                        <p className="text-muted-foreground">
-                            Rebuild full-text indexes, verify document hashes, and optimize SQLite storage.
-                        </p>
-                    </div>
-                    <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
-                        <RefreshCw className="size-3.5" />
+            {/* 1. Maintenance actions */}
+            <section>
+                <div className="flex items-center justify-between pr-0.5">
+                    <p className="settings-group-label">Maintenance</p>
+                    <button
+                        type="button"
+                        onClick={() => void refresh()}
+                        className="mb-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                        <RefreshCw className="size-3" aria-hidden="true" />
                         Refresh
-                    </Button>
+                    </button>
                 </div>
-
-                <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-border/80 bg-surface-subtle/30 p-3.5">
-                        <p className="text-muted-foreground">
-                            Recreate FTS5 tables across notes, tasks, contacts, and documents.
-                        </p>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => void enqueue('search.rebuild')}
+                <div className="settings-group">
+                    {MAINTENANCE_ACTIONS.map((action) => (
+                        <div
+                            key={action.kind}
+                            className="settings-row flex-col items-stretch sm:flex-row sm:items-center"
                         >
-                            Rebuild search index
-                        </Button>
-                    </div>
-                    <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-border/80 bg-surface-subtle/30 p-3.5">
-                        <p className="text-muted-foreground">
-                            Verify SHA-256 object checksums for all imported files.
-                        </p>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => void enqueue('storage.audit')}
-                        >
-                            Audit document storage
-                        </Button>
-                    </div>
-                    <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-border/80 bg-surface-subtle/30 p-3.5">
-                        <p className="text-muted-foreground">
-                            Compact WAL frames and refresh SQLite query planner stats.
-                        </p>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => void enqueue('maintenance.optimize')}
-                        >
-                            Optimize database
-                        </Button>
-                    </div>
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="settings-row-title">{action.title}</p>
+                                <p className="settings-row-desc">{action.description}</p>
+                            </div>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 shrink-0 text-xs"
+                                disabled={busy}
+                                onClick={() => void enqueue(action.kind)}
+                            >
+                                {action.button}
+                            </Button>
+                        </div>
+                    ))}
                 </div>
+            </section>
 
-                {jobsPage.items.length ? (
-                    <div className="divide-y divide-border/75 rounded-xl border border-border/80 bg-card">
-                        {jobsPage.items.map((job) => {
+            {/* 2. Background Jobs */}
+            <section>
+                <div className="flex items-center justify-between pr-0.5">
+                    <p className="settings-group-label">Background jobs</p>
+                    <span className="mb-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {jobsPage.total}
+                    </span>
+                </div>
+                <div className="settings-group">
+                    {jobsPage.items.length ? (
+                        jobsPage.items.map((job) => {
                             const percent =
                                 typeof job.progress['percent'] === 'number'
                                     ? Math.max(0, Math.min(100, job.progress['percent']))
                                     : null;
                             return (
-                                <div key={job.id} className="space-y-1.5 px-4 py-3 text-xs">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                                <div key={job.id} className="settings-row flex-col items-stretch gap-2">
+                                    <div className="flex flex-wrap items-center gap-2.5">
+                                        <span
+                                            aria-hidden="true"
+                                            className={cn('size-1.5 shrink-0 rounded-full', jobStatusDot(job.status))}
+                                        />
+                                        <span className="min-w-0 flex-1 truncate settings-row-title">
                                             {JOB_LABELS[job.kind] ?? job.kind}
                                         </span>
-                                        <Badge
-                                            variant={
-                                                job.status === 'succeeded'
-                                                    ? 'success'
-                                                    : job.status === 'failed'
-                                                      ? 'destructive'
-                                                      : job.status === 'running'
-                                                        ? 'warning'
-                                                        : 'secondary'
-                                            }
-                                        >
+                                        <span className="text-[11px] capitalize text-muted-foreground">
                                             {job.status}
-                                        </Badge>
-                                        <span className="tabular-nums text-muted-foreground">
+                                        </span>
+                                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                                             Attempt {job.attempts}/{job.maxAttempts}
                                         </span>
                                         {(job.status === 'queued' || job.status === 'running') && (
@@ -215,7 +229,7 @@ export function SettingsSystemTab() {
                                                 type="button"
                                                 size="sm"
                                                 variant="ghost"
-                                                className="h-7 px-2 text-xs"
+                                                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                                                 disabled={busy || cancellingJobId === job.id}
                                                 onClick={() => void cancelJob(job.id)}
                                             >
@@ -224,72 +238,77 @@ export function SettingsSystemTab() {
                                         )}
                                     </div>
                                     {percent !== null && (
-                                        <Progress value={percent} className="h-1.5 bg-surface-subtle" />
+                                        <Progress value={percent} className="h-1 bg-surface-subtle" />
                                     )}
-                                    {job.errorMessage && <p className="text-danger">{job.errorMessage}</p>}
-                                    <p className="text-muted-foreground">
+                                    {job.errorMessage && (
+                                        <p className="text-xs text-danger-foreground">{job.errorMessage}</p>
+                                    )}
+                                    <p className="text-[11px] text-muted-foreground tabular-nums">
                                         Updated {formatRelative(job.updatedAt)}
                                         {job.completedAt ? ` · Completed ${formatDate(job.completedAt)}` : ''}
                                     </p>
                                 </div>
                             );
-                        })}
-                    </div>
-                ) : (
-                    <p className="py-2 text-center text-muted-foreground">No background jobs queued.</p>
-                )}
-                <PageControls
-                    offset={jobsPage.offset}
-                    limit={jobsPage.limit}
-                    total={jobsPage.total}
-                    onPageChange={setJobsOffset}
-                    disabled={busy}
-                />
+                        })
+                    ) : (
+                        <div className="px-4 py-5 text-center text-xs text-muted-foreground">
+                            No background jobs queued.
+                        </div>
+                    )}
+                    {jobsPage.total > jobsPage.limit && (
+                        <div className="border-t border-border/70 px-4 py-2.5">
+                            <PageControls
+                                offset={jobsPage.offset}
+                                limit={jobsPage.limit}
+                                total={jobsPage.total}
+                                onPageChange={setJobsOffset}
+                                disabled={busy}
+                            />
+                        </div>
+                    )}
+                </div>
             </section>
 
-            <section className="workspace-surface space-y-4 p-6">
-                <div className="flex items-center justify-between border-b border-border/75 pb-3.5">
-                    <div className="space-y-0.5">
-                        <h2 className="text-sm font-semibold">Activity history</h2>
-                        <p className="text-muted-foreground">
-                            Audit log of workspace edits, timers, blockers and maintenance runs.
-                        </p>
-                    </div>
-                    <Badge variant="secondary" className="tabular-nums">
+            {/* 3. Activity History */}
+            <section>
+                <div className="flex items-center justify-between pr-0.5">
+                    <p className="settings-group-label">Activity history</p>
+                    <span className="mb-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
                         {activityPage.total}
-                    </Badge>
+                    </span>
                 </div>
-                {activityPage.items.length ? (
-                    <div className="divide-y divide-border/75 rounded-xl border border-border/80 bg-surface-subtle/20">
-                        {activityPage.items.map((item) => (
-                            <div
-                                key={item.id}
-                                className="flex items-start justify-between gap-3 px-4 py-3 text-xs"
-                            >
-                                <div className="min-w-0 space-y-0.5">
-                                    <p className="font-medium text-foreground">{item.summary}</p>
-                                    <p className="capitalize text-muted-foreground">
+                <div className="settings-group">
+                    {activityPage.items.length ? (
+                        activityPage.items.map((item) => (
+                            <div key={item.id} className="settings-row items-start">
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                    <p className="settings-row-title font-medium">{item.summary}</p>
+                                    <p className="text-[11px] capitalize text-muted-foreground">
                                         {item.entityType} · {item.eventType.replaceAll('_', ' ')}
                                     </p>
                                 </div>
-                                <time className="shrink-0 tabular-nums text-muted-foreground">
+                                <time className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
                                     {formatRelative(item.createdAt)}
                                 </time>
                             </div>
-                        ))}
-                    </div>
-                ) : (
-                    <p className="py-6 text-center text-muted-foreground">
-                        Activity appears here as you work.
-                    </p>
-                )}
-                <PageControls
-                    offset={activityPage.offset}
-                    limit={activityPage.limit}
-                    total={activityPage.total}
-                    onPageChange={setActivityOffset}
-                    disabled={busy}
-                />
+                        ))
+                    ) : (
+                        <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                            Activity appears here as you work.
+                        </div>
+                    )}
+                    {activityPage.total > activityPage.limit && (
+                        <div className="border-t border-border/70 px-4 py-2.5">
+                            <PageControls
+                                offset={activityPage.offset}
+                                limit={activityPage.limit}
+                                total={activityPage.total}
+                                onPageChange={setActivityOffset}
+                                disabled={busy}
+                            />
+                        </div>
+                    )}
+                </div>
             </section>
         </div>
     );

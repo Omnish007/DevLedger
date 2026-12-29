@@ -16,7 +16,6 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { SearchFilterInput } from '@/components/shared/SearchFilterInput';
 import { useConfirm } from '@/components/shared/confirm-context';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -248,19 +247,19 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                 />
             </div>
 
-            <div className="workspace-surface overflow-hidden rounded-[var(--workspace-radius)]">
+            <div className="settings-group">
                 {loading ? (
-                    <div role="status" aria-label="Loading Trash" className="divide-y divide-border/60">
+                    <div role="status" aria-label="Loading Trash" className="divide-y divide-border/65">
                         {Array.from({ length: 5 }).map((_, index) => (
-                            <div key={index} className="flex items-center justify-between gap-3 px-4 py-3.5">
+                            <div key={index} className="flex items-center justify-between gap-3 px-4 py-3">
                                 <div className="flex flex-1 items-center gap-3">
-                                    <Skeleton className="size-8 rounded-lg" />
+                                    <Skeleton className="size-4 rounded-sm" />
                                     <div className="flex-1 space-y-1.5">
-                                        <Skeleton className="h-4 w-2/5" />
-                                        <Skeleton className="h-3 w-3/5" />
+                                        <Skeleton className="h-3.5 w-2/5 rounded-sm" />
+                                        <Skeleton className="h-3 w-3/5 rounded-sm" />
                                     </div>
                                 </div>
-                                <Skeleton className="h-8 w-24" />
+                                <Skeleton className="h-7 w-24 rounded-md" />
                             </div>
                         ))}
                     </div>
@@ -282,7 +281,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                         </EmptyHeader>
                     </Empty>
                 ) : (
-                    <div className="divide-y divide-border">
+                    <div className="divide-y divide-border/65">
                         {items.map((item) => {
                             const Icon = ICON_BY_TYPE[item.entityType];
                             const itemBusy =
@@ -292,28 +291,29 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                             return (
                                 <div
                                     key={`${item.entityType}:${item.entityId}`}
-                                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                                    className="settings-row py-3 transition-colors hover:bg-surface-hover/35"
                                 >
-                                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                                        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-surface-subtle text-muted-foreground">
-                                            <Icon className="size-4" />
-                                        </span>
-                                        <div className="min-w-0 space-y-1">
+                                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                        <Icon
+                                            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/80"
+                                            aria-hidden="true"
+                                        />
+                                        <div className="min-w-0 space-y-0.5">
                                             <div className="flex flex-wrap items-center gap-2">
-                                                <span className="truncate text-sm font-medium text-foreground">
+                                                <span className="truncate settings-row-title">
                                                     {item.title}
                                                 </span>
-                                                <Badge variant="outline" className="capitalize">
+                                                <span className="text-[11px] capitalize text-muted-foreground">
                                                     {item.entityType}
-                                                </Badge>
+                                                </span>
                                                 {item.parentDeleted && (
-                                                    <Badge variant="warning" className="gap-1">
+                                                    <span className="inline-flex items-center gap-1 text-[11px] text-warning-foreground">
                                                         <AlertTriangle className="size-3" />
                                                         Parent project deleted
-                                                    </Badge>
+                                                    </span>
                                                 )}
                                             </div>
-                                            <p className="truncate text-muted-foreground">
+                                            <p className="truncate text-[11.5px] text-muted-foreground tabular-nums">
                                                 {item.subtitle}
                                                 {item.projectName ? ` · Project: ${item.projectName}` : ''} ·
                                                 Deleted {formatRelative(item.deletedAt)}
@@ -323,16 +323,16 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                                             </p>
                                         </div>
                                     </div>
-                                    <div className="flex shrink-0 items-center gap-1.5">
+                                    <div className="flex shrink-0 items-center gap-1">
                                         <Button
                                             type="button"
                                             size="sm"
                                             variant="outline"
                                             disabled={itemBusy}
                                             onClick={() => void handleRestore(item)}
-                                            className="h-8 gap-1.5 text-xs"
+                                            className="h-7.5 gap-1.5 px-2.5 text-xs"
                                         >
-                                            <RotateCcw className="size-3.5" />
+                                            <RotateCcw className="size-3" />
                                             Restore
                                         </Button>
                                         <Button
@@ -341,9 +341,9 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                                             variant="ghost"
                                             disabled={itemBusy || Boolean(item.locked)}
                                             onClick={() => void handlePurge(item)}
-                                            className="h-8 gap-1 text-xs text-muted-foreground hover:bg-danger/10 hover:text-danger"
+                                            className="h-7.5 gap-1 px-2 text-xs text-muted-foreground hover:bg-danger-subtle hover:text-danger-foreground"
                                         >
-                                            <Trash2 className="size-3.5" />
+                                            <Trash2 className="size-3" />
                                             Delete permanently
                                         </Button>
                                     </div>
@@ -385,9 +385,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                                 onChange={(e) => setTargetProjectId(e.target.value)}
                                 className="h-9 w-full text-xs"
                             >
-                                {restoreConflictItem?.entityType !== 'task' && (
-                                    <NativeSelectOption value="">Restore without project</NativeSelectOption>
-                                )}
+                                <NativeSelectOption value="">Restore without project</NativeSelectOption>
                                 {activeProjects.map((proj) => (
                                     <NativeSelectOption key={proj.id} value={proj.id}>
                                         {proj.name}
@@ -406,11 +404,7 @@ export function TrashPage({ refreshWorkspace }: TrashPageProps) {
                             </Button>
                             <Button
                                 type="button"
-                                disabled={
-                                    busyKey !== null ||
-                                    !restoreConflictItem ||
-                                    (restoreConflictItem.entityType === 'task' && !targetProjectId)
-                                }
+                                disabled={busyKey !== null || !restoreConflictItem}
                                 onClick={() => {
                                     if (!restoreConflictItem) return;
                                     void handleRestore(restoreConflictItem, targetProjectId || null);

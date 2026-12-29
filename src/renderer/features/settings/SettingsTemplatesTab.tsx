@@ -2,14 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, FileCode2, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { NoteTemplateRecord } from '@shared/contracts';
 import { useConfirm } from '@/components/shared/confirm-context';
+import { TemplatesSettingsSkeleton } from '@/components/shared/PageSkeletons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { friendlyError } from '@/lib/utils';
 
@@ -124,7 +122,7 @@ export function SettingsTemplatesTab() {
     const custom = templates.filter((item) => !item.builtIn);
 
     return (
-        <div className="space-y-5 text-xs">
+        <div className="space-y-6">
             {error && (
                 <Alert variant="destructive">
                     <AlertTriangle className="size-4" />
@@ -138,115 +136,123 @@ export function SettingsTemplatesTab() {
                 </Alert>
             )}
 
-            <section className="workspace-surface space-y-4 p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/75 pb-4">
-                    <div className="space-y-0.5">
-                        <h2 className="text-sm font-semibold">Custom note templates</h2>
-                        <p className="text-muted-foreground">
-                            Create reusable Markdown templates available in Notes via{' '}
-                            <code className="rounded bg-surface-subtle px-1 py-0.5">/template</code>.
-                        </p>
-                    </div>
-                    <Button type="button" size="sm" onClick={() => openCreate()}>
-                        <Plus className="size-3.5" />
-                        New template
-                    </Button>
+            {/* 1. Custom Templates */}
+            <section>
+                <div className="flex items-center justify-between pr-0.5">
+                    <p className="settings-group-label">Custom templates</p>
+                    <span className="mb-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {loading ? '—' : custom.length}
+                    </span>
                 </div>
+                <div className="settings-group">
+                    <div className="settings-row">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="settings-row-title">Reusable note blueprints</p>
+                            <p className="settings-row-desc">
+                                Available inside any note via{' '}
+                                <code className="rounded bg-surface-subtle px-1 py-0.5 font-mono text-[11px] text-foreground">
+                                    /template
+                                </code>
+                                .
+                            </p>
+                        </div>
+                        <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => openCreate()}>
+                            <Plus className="size-3.5" aria-hidden="true" />
+                            New template
+                        </Button>
+                    </div>
 
-                {loading ? (
-                    <div role="status" aria-label="Loading templates" className="space-y-2.5">
-                        {Array.from({ length: 3 }).map((_, index) => (
-                            <Skeleton key={index} className="h-14 w-full rounded-xl" />
-                        ))}
-                    </div>
-                ) : custom.length ? (
-                    <div className="divide-y divide-border/75 rounded-xl border border-border/80 bg-card">
-                        {custom.map((item) => (
-                            <div key={item.id} className="flex items-start justify-between gap-3 px-4 py-3">
-                                <div className="min-w-0 space-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className="truncate text-sm font-medium text-foreground">
-                                            {item.name}
-                                        </span>
-                                        <Badge variant="secondary">{item.category}</Badge>
+                    {loading ? (
+                        <div className="border-t border-border/70">
+                            <TemplatesSettingsSkeleton count={3} />
+                        </div>
+                    ) : custom.length ? (
+                        <div className="divide-y divide-border/70 border-t border-border/70">
+                            {custom.map((item) => (
+                                <div key={item.id} className="settings-row">
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                        <div className="flex items-baseline gap-2">
+                                            <span className="truncate settings-row-title">{item.name}</span>
+                                            <span className="shrink-0 text-[11px] text-muted-foreground">
+                                                {item.category}
+                                            </span>
+                                        </div>
+                                        {item.description && (
+                                            <p className="truncate settings-row-desc">{item.description}</p>
+                                        )}
                                     </div>
-                                    {item.description && (
-                                        <p className="text-muted-foreground">{item.description}</p>
-                                    )}
+                                    <div className="flex shrink-0 items-center gap-0.5">
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="size-7 text-muted-foreground hover:text-foreground"
+                                            aria-label={`Edit ${item.name}`}
+                                            onClick={() => openEdit(item)}
+                                        >
+                                            <Pencil className="size-3.5" />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="size-7 text-muted-foreground hover:text-danger-foreground"
+                                            aria-label={`Delete ${item.name}`}
+                                            onClick={() => void handleDelete(item)}
+                                        >
+                                            <Trash2 className="size-3.5" />
+                                        </Button>
+                                    </div>
                                 </div>
-                                <div className="flex shrink-0 items-center gap-1">
-                                    <Button
-                                        type="button"
-                                        size="icon"
-                                        variant="ghost"
-                                        className="size-8"
-                                        aria-label={`Edit ${item.name}`}
-                                        onClick={() => openEdit(item)}
-                                    >
-                                        <Pencil className="size-3.5" />
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        size="icon"
-                                        variant="ghost"
-                                        className="size-8 text-muted-foreground hover:text-danger"
-                                        aria-label={`Delete ${item.name}`}
-                                        onClick={() => void handleDelete(item)}
-                                    >
-                                        <Trash2 className="size-3.5" />
-                                    </Button>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                ) : (
-                    <Empty className="py-8">
-                        <EmptyHeader>
-                            <EmptyMedia variant="icon">
-                                <FileCode2 className="size-5" />
-                            </EmptyMedia>
-                            <EmptyTitle className="text-sm">No custom templates yet</EmptyTitle>
-                            <EmptyDescription>
-                                Create one from scratch or duplicate a built-in engineering template below.
-                            </EmptyDescription>
-                        </EmptyHeader>
-                    </Empty>
-                )}
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="flex items-center gap-3 border-t border-border/70 px-4 py-5 text-xs text-muted-foreground">
+                            <FileCode2 className="size-4 shrink-0 opacity-60" aria-hidden="true" />
+                            <span>
+                                No custom templates yet. Create one above or duplicate a built-in structure below.
+                            </span>
+                        </div>
+                    )}
+                </div>
             </section>
 
-            <section className="workspace-surface space-y-4 p-6">
-                <div className="space-y-0.5 border-b border-border/75 pb-3.5">
-                    <h2 className="text-sm font-semibold">Built-in developer templates</h2>
-                    <p className="text-muted-foreground">
-                        Standard engineering structures ready in every note; duplicate any to customize.
-                    </p>
+            {/* 2. Built-in Engineering Templates */}
+            <section>
+                <div className="flex items-center justify-between pr-0.5">
+                    <p className="settings-group-label">Built-in developer templates</p>
+                    <span className="mb-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {loading ? '—' : builtIn.length}
+                    </span>
                 </div>
-                <div className="grid gap-3 md:grid-cols-2">
-                    {builtIn.map((item) => (
-                        <div
-                            key={item.id}
-                            className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/25 p-4"
-                        >
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between gap-2">
-                                    <p className="font-semibold text-foreground">{item.name}</p>
-                                    <Badge variant="outline">{item.category}</Badge>
+                <div className="settings-group">
+                    {loading ? (
+                        <TemplatesSettingsSkeleton count={4} />
+                    ) : (
+                        builtIn.map((item) => (
+                            <div key={item.id} className="settings-row">
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="flex items-baseline gap-2">
+                                        <p className="truncate settings-row-title">{item.name}</p>
+                                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                                            {item.category}
+                                        </span>
+                                    </div>
+                                    <p className="truncate settings-row-desc">{item.description}</p>
                                 </div>
-                                <p className="text-muted-foreground">{item.description}</p>
-                            </div>
-                            <div className="flex justify-end">
                                 <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
+                                    className="h-8 shrink-0 gap-1.5 text-xs"
                                     onClick={() => openCreate(item)}
                                 >
-                                    <Copy className="size-3.5" />
+                                    <Copy className="size-3.5" aria-hidden="true" />
                                     Duplicate & customize
                                 </Button>
                             </div>
-                        </div>
-                    ))}
+                        ))
+                    )}
                 </div>
             </section>
 

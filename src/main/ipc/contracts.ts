@@ -12,6 +12,7 @@ import type { OllamaService } from '../services/ollama.ts';
 import type { InboxNotification, NotificationInboxService } from '../services/notification-inbox.ts';
 import type { SecretBlockService } from '../services/secret-blocks.ts';
 import type { VaultDeviceKeyStore } from '../services/vault-device-key.ts';
+import type { McpGatewayService } from '../mcp/gateway.ts';
 
 export interface IpcDependencies {
     db: Database.Database;
@@ -44,4 +45,5 @@ export interface IpcHandlerContext {
     jobs: BackgroundJobRunner;
     ollama: OllamaService;
     secretBlocks: SecretBlockService;
+    mcp: McpGatewayService;
 }

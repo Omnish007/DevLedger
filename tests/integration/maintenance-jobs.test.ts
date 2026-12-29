@@ -48,7 +48,7 @@ test('search-index repair rebuilds FTS records without exposing locked notes', a
         db.prepare('DELETE FROM note_search').run();
         const task = context();
         const result = await rebuildLocalSearchIndexes(db as never, task.value);
-        assert.deepEqual(result, { indexesRebuilt: 5 });
+        assert.deepEqual(result, { indexesRebuilt: 7 });
         const hits = db
             .prepare("SELECT note_id FROM note_search WHERE note_search MATCH 'repairable'")
             .all() as Array<{ note_id: string }>;
@@ -91,7 +91,7 @@ test('search-index repair batches large indexes and mirrors writes during the re
         };
 
         const result = await rebuildLocalSearchIndexes(db as never, task.value);
-        assert.deepEqual(result, { indexesRebuilt: 5 });
+        assert.deepEqual(result, { indexesRebuilt: 7 });
         assert.equal(changedDuringBuild, true);
         assert.equal(
             db

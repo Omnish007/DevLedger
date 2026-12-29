@@ -25,6 +25,8 @@ import { registerDocumentHandlers } from './register-documents.ts';
 import { registerOperationsHandlers } from './register-operations.ts';
 import { registerSecretBlockHandlers } from './register-secret-blocks.ts';
 import { registerAiHandlers } from './register-ai.ts';
+import { registerMcpAndExplorerHandlers } from './register-mcp.ts';
+import { McpGatewayService } from '../mcp/gateway.ts';
 
 export type { IpcDependencies } from './contracts.ts';
 
@@ -35,6 +37,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     documents: DocumentStorageService;
     jobs: BackgroundJobRunner;
     secretBlocks: SecretBlockService;
+    mcp: McpGatewayService;
 } {
     const workspace = new WorkspaceService(dependencies.db);
     const vault = new VaultService(dependencies.db);
@@ -53,6 +56,9 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     const ollama = new OllamaService(dependencies.db);
     const projectExports = new ProjectExportService(dependencies.db, dependencies.dataDirectory);
     const projectImports = new ProjectImportService(dependencies.db, dependencies.dataDirectory);
+    const mcp = new McpGatewayService(dependencies.db, workspace, operations, (topics) => {
+        dependencies.onWorkspaceMutated?.(topics);
+    });
 
     jobs.register('semantic.index', async (_payload, context) =>
         ollama.indexLocalKnowledge(context.signal, context.progress),
@@ -114,6 +120,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
         jobs,
         ollama,
         secretBlocks,
+        mcp,
     };
     const register = createIpcRegistrar();
     registerWorkspaceHandlers(register, context);
@@ -122,5 +129,6 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     registerOperationsHandlers(register, context);
     registerSecretBlockHandlers(register, context);
     registerAiHandlers(register, context);
-    return { workspace, vault, vaultDeviceKeyStore, documents, jobs, secretBlocks };
+    registerMcpAndExplorerHandlers(register, context);
+    return { workspace, vault, vaultDeviceKeyStore, documents, jobs, secretBlocks, mcp };
 }

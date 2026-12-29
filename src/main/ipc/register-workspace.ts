@@ -119,6 +119,21 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
     );
     register('projects:archive', idInput, (id) => workspace.archiveProject(id));
     register('projects:restore', idInput, (id) => workspace.restoreProject(id));
+    register(
+        'projects:remove',
+        z.tuple([idInput, z.enum(['detach', 'cascade']).optional()]),
+        ([id, mode]) => {
+            const result = workspace.removeProject(id, mode ?? 'detach');
+            dependencies.onWorkspaceMutated?.([
+                'project',
+                'task',
+                'note',
+                'document',
+                'trash',
+            ]);
+            return result;
+        },
+    );
     register('projects:export', idInput, async (id, event) => {
         const project = dependencies.db
             .prepare('SELECT name FROM projects WHERE id = ? AND deleted_at IS NULL')

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, RefreshCw, Trash2 } from 'lucide-react';
 import type { OllamaStatus, SemanticIndexReport, SemanticVectorStats } from '@shared/contracts';
 import { useConfirm } from '@/components/shared/confirm-context';
-import { Badge } from '@/components/ui/badge';
+import { AiSettingsSkeleton } from '@/components/shared/PageSkeletons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { friendlyError } from '@/lib/utils';
+import { cn, friendlyError } from '@/lib/utils';
 
 const EMBED_MODEL_RE = /(embed|minilm|bge[-_:]|e5[-_:]|embeddinggemma|mxbai)/i;
 
@@ -23,75 +23,86 @@ function modelIsInstalled(model: string, installed: readonly string[]): boolean 
     return installed.includes(withoutLatest) || installed.includes(`${withoutLatest}:latest`);
 }
 
-interface OllamaModelSelectorCardProps {
+interface ModelRowProps {
     title: string;
     description: string;
-    inputAriaLabel: string;
+    ariaLabel: string;
     value: string;
-    buttonLabel: string;
     suggestions: string[];
     installedAvailable: boolean;
     isInstalled: boolean;
     saving: boolean;
-    onValueChange: (next: string) => void;
+    onChange: (next: string) => void;
     onSave: () => void;
 }
 
-function OllamaModelSelectorCard({
+function ModelSettingRow({
     title,
     description,
-    inputAriaLabel,
+    ariaLabel,
     value,
-    buttonLabel,
     suggestions,
     installedAvailable,
     isInstalled,
     saving,
-    onValueChange,
+    onChange,
     onSave,
-}: OllamaModelSelectorCardProps) {
+}: ModelRowProps) {
     return (
-        <section className="workspace-surface flex flex-col justify-between space-y-4 p-5">
-            <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-semibold">{title}</h3>
+        <div className="settings-row flex-col items-stretch sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-2">
+                    <p className="settings-row-title">{title}</p>
                     {installedAvailable && value.trim() && (
-                        <Badge variant={isInstalled ? 'success' : 'warning'}>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                            <span
+                                aria-hidden="true"
+                                className={cn('size-1.5 rounded-full', isInstalled ? 'bg-success' : 'bg-warning')}
+                            />
                             {isInstalled ? 'Installed' : 'Not pulled'}
-                        </Badge>
+                        </span>
                     )}
                 </div>
-                <p className="text-muted-foreground">{description}</p>
-            </div>
-            <div className="space-y-3">
-                <div className="flex gap-2">
-                    <Input
-                        aria-label={inputAriaLabel}
-                        value={value}
-                        onChange={(e) => onValueChange(e.target.value)}
-                        maxLength={128}
-                        className="font-mono"
-                    />
-                    <Button size="sm" variant="outline" disabled={saving || !value.trim()} onClick={onSave}>
-                        {buttonLabel}
-                    </Button>
-                </div>
+                <p className="settings-row-desc">{description}</p>
                 {suggestions.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                        {suggestions.map((modelName) => (
+                    <div className="flex flex-wrap items-center gap-1 pt-1.5">
+                        {suggestions.slice(0, 6).map((name) => (
                             <button
-                                key={modelName}
+                                key={name}
                                 type="button"
-                                onClick={() => onValueChange(modelName)}
-                                className={`inline-flex min-h-7 items-center rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${value === modelName ? 'border-primary/30 bg-primary/10 text-primary font-semibold' : 'border-border bg-surface-subtle/50 text-foreground hover:bg-surface-hover'}`}
+                                onClick={() => onChange(name)}
+                                className={cn(
+                                    'rounded border px-1.5 py-0.5 font-mono text-[10.5px] transition-colors',
+                                    value === name
+                                        ? 'border-primary/40 bg-primary/8 font-medium text-primary'
+                                        : 'border-border/75 bg-surface-subtle/60 text-muted-foreground hover:text-foreground',
+                                )}
                             >
-                                {modelName}
+                                {name}
                             </button>
                         ))}
                     </div>
                 )}
             </div>
-        </section>
+            <div className="flex shrink-0 items-center gap-2">
+                <Input
+                    aria-label={ariaLabel}
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    maxLength={128}
+                    className="h-8 w-full font-mono text-xs sm:w-52"
+                />
+                <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 px-3 text-xs"
+                    disabled={saving || !value.trim()}
+                    onClick={onSave}
+                >
+                    Save
+                </Button>
+            </div>
+        </div>
     );
 }
 
@@ -112,6 +123,10 @@ interface SettingsAiTabProps {
     onError: (message: string) => void;
 }
 
+/**
+ * Low-cognitive-load macOS/Linear-style settings panel for optional offline Ollama inference.
+ * Designed around grouped hairline rows, one status dot, tabular metrics, and progressive disclosure.
+ */
 export function SettingsAiTab({
     settings,
     ollamaStatus,
@@ -138,6 +153,8 @@ export function SettingsAiTab({
             : 'nomic-embed-text:latest',
     );
     const [vectorStats, setVectorStats] = useState<SemanticVectorStats | null>(null);
+    const [statsLoaded, setStatsLoaded] = useState(false);
+    const [showTechnical, setShowTechnical] = useState(false);
 
     const refreshStats = useCallback(async () => {
         try {
@@ -145,12 +162,16 @@ export function SettingsAiTab({
             setVectorStats(stats);
         } catch {
             /* keep prior stats */
+        } finally {
+            setStatsLoaded(true);
         }
     }, [onGetSemanticStats]);
 
     useEffect(() => {
         void refreshStats();
     }, [refreshStats]);
+
+    if (!statsLoaded && !ollamaStatus) return <AiSettingsSkeleton />;
 
     const installedModels = ollamaStatus?.available ? ollamaStatus.models : [];
     const chatSuggestions = installedModels.filter((m) => !EMBED_MODEL_RE.test(m));
@@ -166,7 +187,7 @@ export function SettingsAiTab({
     async function handleDeleteVectors() {
         const confirmed = await confirm({
             title: 'Delete all semantic vectors?',
-            description: `This removes ${vectorStats?.chunks ?? 0} embedded vector chunks from the local database. Keyword (FTS5) search stays intact, and you can rebuild vectors anytime.`,
+            description: `Removes ${vectorStats?.chunks ?? 0} vector chunks from SQLite. Keyword (FTS5) search stays intact and you can rebuild anytime.`,
             confirmLabel: 'Delete vectors',
             destructive: true,
             tone: 'danger',
@@ -199,194 +220,253 @@ export function SettingsAiTab({
         }
     }
 
+    const connected = Boolean(ollamaStatus?.available);
+    const statusText = !ollamaStatus
+        ? 'Checking local service…'
+        : connected
+          ? `Connected · ${ollamaStatus.models.length} ${ollamaStatus.models.length === 1 ? 'model' : 'models'}`
+          : 'Not running';
+
     return (
-        <div className="space-y-5 text-xs">
-            <section className="workspace-surface flex flex-wrap items-center justify-between gap-3 p-5">
-                <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-sm font-semibold">Local AI (Ollama)</h2>
-                        <Badge variant="outline" className="font-mono">
-                            127.0.0.1
-                        </Badge>
-                        {ollamaStatus && (
-                            <Badge variant={ollamaStatus.available ? 'success' : 'warning'}>
-                                {ollamaStatus.available ? 'Connected' : 'Unavailable'}
-                            </Badge>
-                        )}
-                        {ollamaStatus?.available && (
-                            <Badge variant="secondary">{ollamaStatus.models.length} models installed</Badge>
-                        )}
-                    </div>
-                    <p className="text-muted-foreground">
-                        {ollamaStatus && !ollamaStatus.available
-                            ? ollamaStatus.error || 'Start Ollama locally to enable AI summaries.'
-                            : 'Optional local inference for semantic ranking and workspace summaries.'}
-                    </p>
-                </div>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={saving}
-                    onClick={() =>
-                        void onCheckOllama()
-                            .then(onOllamaStatusChange)
-                            .catch((e) =>
-                                onOllamaStatusChange({
-                                    available: false,
-                                    baseUrl: 'http://127.0.0.1:11434',
-                                    models: [],
-                                    error: friendlyError(e, 'Ollama unavailable.'),
-                                }),
-                            )
-                    }
-                >
-                    Check Ollama
-                </Button>
-            </section>
-
-            <div className="grid gap-5 lg:grid-cols-2">
-                <OllamaModelSelectorCard
-                    title="Answer synthesis model"
-                    description="Generates concise cited summaries for workspace search queries."
-                    inputAriaLabel="Text generation model"
-                    value={chatModel}
-                    buttonLabel="Save chat model"
-                    suggestions={chatSuggestions}
-                    installedAvailable={Boolean(ollamaStatus?.available)}
-                    isInstalled={modelIsInstalled(chatModel, installedModels)}
-                    saving={saving}
-                    onValueChange={setChatModel}
-                    onSave={() => void onUpdateSetting('ai.chatModel', chatModel.trim())}
-                />
-
-                <OllamaModelSelectorCard
-                    title="Semantic embedding model"
-                    description="Indexes unlocked workspace notes, tasks, and documents locally."
-                    inputAriaLabel="Embedding model"
-                    value={embeddingModel}
-                    buttonLabel="Save embedding"
-                    suggestions={embeddingSuggestions}
-                    installedAvailable={Boolean(ollamaStatus?.available)}
-                    isInstalled={modelIsInstalled(embeddingModel, installedModels)}
-                    saving={saving}
-                    onValueChange={setEmbeddingModel}
-                    onSave={() => void onUpdateSetting('ai.embeddingModel', embeddingModel.trim())}
-                />
-            </div>
-
-            <section className="workspace-surface space-y-4 p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-semibold">Semantic vector index</h3>
-                            <Badge variant={hasVectors ? 'success' : 'secondary'}>
-                                {hasVectors ? 'Active' : 'Not built'}
-                            </Badge>
-                            {vectorStats?.binaryQuantized && (
-                                <Badge variant="outline" className="font-mono">
-                                    Int8 SQ8
-                                </Badge>
-                            )}
-                            {hasVectors && vectorStats && vectorStats.pendingSources > 0 && (
-                                <Badge variant="warning">{vectorStats.pendingSources} pending</Badge>
-                            )}
-                            {modelMismatch && (
-                                <Badge variant="warning">Model changed — reindex recommended</Badge>
-                            )}
+        <div className="space-y-6">
+            {/* 1. Connection */}
+            <section>
+                <p className="settings-group-label">Connection</p>
+                <div className="settings-group">
+                    <div className="settings-row">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-2">
+                                <p className="settings-row-title">Ollama (optional offline engine)</p>
+                                <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    <span
+                                        aria-hidden="true"
+                                        className={cn(
+                                            'size-1.5 rounded-full',
+                                            connected ? 'bg-success' : ollamaStatus ? 'bg-warning' : 'bg-muted-foreground/40',
+                                        )}
+                                    />
+                                    {statusText}
+                                </span>
+                            </div>
+                            <p className="settings-row-desc">
+                                Only needed if you work air-gapped. With MCP enabled, your existing LLM handles reasoning directly.
+                            </p>
                         </div>
-                        <p className="text-muted-foreground">
-                            {hasVectors && vectorStats
-                                ? `Model: ${vectorStats.activeModel ?? 'unknown'} · ${vectorStats.sources}/${vectorStats.eligibleSources} records · ${vectorStats.chunks} chunks · ${formatBytes(vectorStats.storageBytes)}${vectorStats.indexedAt ? ` · Built ${new Date(vectorStats.indexedAt).toLocaleString()}` : ''}`
-                                : ollamaStatus?.available && ollamaStatus.models.length === 0
-                                  ? 'Pull an Ollama embedding model locally, then build the vector index.'
-                                  : `No vectors stored yet (${vectorStats?.eligibleSources ?? 0} eligible unlocked records ready).`}
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            size="sm"
-                            disabled={saving || !ollamaStatus?.available}
-                            onClick={() => {
-                                onSavingChange(true);
-                                onError('');
-                                void onIndexSemantic()
-                                    .then(async (r) => {
-                                        await refreshStats();
-                                        onMessage(`Indexed ${r.sources} records (${r.chunks} chunks).`);
-                                    })
-                                    .catch((e) => onError(friendlyError(e, 'Indexing failed.')))
-                                    .finally(() => onSavingChange(false));
-                            }}
-                        >
-                            <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
-                            {hasVectors ? 'Reindex vectors' : 'Build index'}
-                        </Button>
-                        {hasVectors && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={
-                                    saving ||
-                                    !ollamaStatus?.available ||
-                                    !vectorStats ||
-                                    vectorStats.pendingSources === 0
-                                }
-                                onClick={() => {
-                                    onSavingChange(true);
-                                    onError('');
-                                    void onSyncSemantic()
-                                        .then(async (r) => {
-                                            await refreshStats();
-                                            onMessage(
-                                                `Synced ${r.syncedSources} updated records (${r.syncedChunks} chunks).`,
-                                            );
-                                        })
-                                        .catch((e) => onError(friendlyError(e, 'Vector sync failed.')))
-                                        .finally(() => onSavingChange(false));
-                                }}
-                            >
-                                Sync missing
-                            </Button>
-                        )}
                         <Button
                             size="sm"
                             variant="outline"
-                            disabled={saving || !hasVectors}
-                            className="text-danger-foreground hover:bg-danger-subtle"
-                            onClick={() => void handleDeleteVectors()}
+                            className="h-8 px-3 text-xs"
+                            disabled={saving}
+                            onClick={() =>
+                                void onCheckOllama()
+                                    .then(onOllamaStatusChange)
+                                    .catch((e) =>
+                                        onOllamaStatusChange({
+                                            available: false,
+                                            baseUrl: 'http://127.0.0.1:11434',
+                                            models: [],
+                                            error: friendlyError(e, 'Ollama unavailable.'),
+                                        }),
+                                    )
+                            }
                         >
-                            <Trash2 className="mr-1.5 size-3.5" aria-hidden="true" />
-                            Delete vectors
+                            Recheck
                         </Button>
                     </div>
                 </div>
             </section>
 
-            <section className="workspace-surface flex flex-wrap items-center justify-between gap-3 p-5">
-                <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold">AI summary cache & retrieval pipeline</h3>
-                        <Badge variant="outline" className="font-mono">
-                            Convex Fusion · 8,192 ctx · 1,500 chars
-                        </Badge>
-                        {vectorStats && (
-                            <Badge variant="secondary">{vectorStats.cachedSummaries} cached answers</Badge>
-                        )}
-                    </div>
-                    <p className="text-muted-foreground">
-                        Cached answers speed up repeated queries. Clear the cache after switching chat models
-                        to regenerate fresh summaries.
-                    </p>
+            {/* 2. Models */}
+            <section>
+                <p className="settings-group-label">Models</p>
+                <div className="settings-group">
+                    <ModelSettingRow
+                        title="Summary model"
+                        description="Writes cited answers during offline search."
+                        ariaLabel="Text generation model"
+                        value={chatModel}
+                        suggestions={chatSuggestions}
+                        installedAvailable={connected}
+                        isInstalled={modelIsInstalled(chatModel, installedModels)}
+                        saving={saving}
+                        onChange={setChatModel}
+                        onSave={() => void onUpdateSetting('ai.chatModel', chatModel.trim())}
+                    />
+                    <ModelSettingRow
+                        title="Embedding model"
+                        description="Generates local vectors for unlocked notes and documents."
+                        ariaLabel="Embedding model"
+                        value={embeddingModel}
+                        suggestions={embeddingSuggestions}
+                        installedAvailable={connected}
+                        isInstalled={modelIsInstalled(embeddingModel, installedModels)}
+                        saving={saving}
+                        onChange={setEmbeddingModel}
+                        onSave={() => void onUpdateSetting('ai.embeddingModel', embeddingModel.trim())}
+                    />
                 </div>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={saving || !vectorStats || vectorStats.cachedSummaries === 0}
-                    onClick={() => void handleClearCache()}
-                >
-                    Clear summary cache
-                </Button>
             </section>
+
+            {/* 3. Vector Index — calm tabular readout + single primary action */}
+            <section>
+                <p className="settings-group-label">Search index</p>
+                <div className="settings-group">
+                    <div className="grid grid-cols-2 divide-x divide-border/70 border-b border-border/70 sm:grid-cols-4">
+                        {[
+                            {
+                                label: 'Records',
+                                value: vectorStats
+                                    ? `${vectorStats.sources} / ${vectorStats.eligibleSources}`
+                                    : '—',
+                            },
+                            { label: 'Chunks', value: vectorStats ? String(vectorStats.chunks) : '—' },
+                            {
+                                label: 'Storage',
+                                value: vectorStats ? formatBytes(vectorStats.storageBytes) : '—',
+                            },
+                            {
+                                label: 'Cached',
+                                value: vectorStats ? String(vectorStats.cachedSummaries) : '—',
+                            },
+                        ].map((stat) => (
+                            <div key={stat.label} className="px-4 py-3">
+                                <p className="text-[11px] text-muted-foreground">{stat.label}</p>
+                                <p className="mt-0.5 text-[15px] font-semibold tracking-[-0.015em] text-foreground tabular-nums">
+                                    {stat.value}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="settings-row">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="settings-row-title">Semantic vectors</p>
+                            <p className="settings-row-desc">
+                                {modelMismatch
+                                    ? 'Embedding model changed — rebuild to keep recall accurate.'
+                                    : vectorStats && vectorStats.pendingSources > 0
+                                      ? `${vectorStats.pendingSources} updated records waiting to sync.`
+                                      : hasVectors
+                                        ? 'Up to date. Vault-locked notes are always excluded.'
+                                        : 'Keyword search (FTS5) already works with zero vectors built.'}
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {hasVectors && vectorStats && vectorStats.pendingSources > 0 && (
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 text-xs"
+                                    disabled={saving || !connected}
+                                    onClick={() => {
+                                        onSavingChange(true);
+                                        onError('');
+                                        void onSyncSemantic()
+                                            .then(async (r) => {
+                                                await refreshStats();
+                                                onMessage(
+                                                    `Synced ${r.syncedSources} updated records (${r.syncedChunks} chunks).`,
+                                                );
+                                            })
+                                            .catch((e) => onError(friendlyError(e, 'Vector sync failed.')))
+                                            .finally(() => onSavingChange(false));
+                                    }}
+                                >
+                                    Sync pending
+                                </Button>
+                            )}
+                            <Button
+                                size="sm"
+                                className="h-8 gap-1.5 text-xs"
+                                disabled={saving || !connected}
+                                onClick={() => {
+                                    onSavingChange(true);
+                                    onError('');
+                                    void onIndexSemantic()
+                                        .then(async (r) => {
+                                            await refreshStats();
+                                            onMessage(`Indexed ${r.sources} records (${r.chunks} chunks).`);
+                                        })
+                                        .catch((e) => onError(friendlyError(e, 'Indexing failed.')))
+                                        .finally(() => onSavingChange(false));
+                                }}
+                            >
+                                <RefreshCw className="size-3.5" aria-hidden="true" />
+                                {hasVectors ? 'Rebuild' : 'Build index'}
+                            </Button>
+                        </div>
+                    </div>
+
+                    <div className="settings-row">
+                        <div className="space-y-0.5">
+                            <p className="settings-row-title">Maintenance</p>
+                            <p className="settings-row-desc">Clear cached answers or remove stored vectors.</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                                disabled={saving || !vectorStats || vectorStats.cachedSummaries === 0}
+                                onClick={() => void handleClearCache()}
+                            >
+                                Clear cache
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 gap-1.5 text-xs text-danger-foreground hover:bg-danger-subtle"
+                                disabled={saving || !hasVectors}
+                                onClick={() => void handleDeleteVectors()}
+                            >
+                                <Trash2 className="size-3.5" aria-hidden="true" />
+                                Delete vectors
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            {/* 4. Progressive Disclosure — technical details tucked neatly out of the scan path */}
+            <div className="settings-group">
+                <button
+                    type="button"
+                    onClick={() => setShowTechnical((v) => !v)}
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover/50 hover:text-foreground"
+                >
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                        {showTechnical ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                        Technical details
+                    </span>
+                    <span className="font-mono text-[11px] opacity-75">127.0.0.1:11434</span>
+                </button>
+                {showTechnical && (
+                    <div className="grid gap-3 border-t border-border/70 px-4 py-3 text-xs sm:grid-cols-2">
+                        <div>
+                            <p className="text-[11px] text-muted-foreground">Active embedding model</p>
+                            <p className="font-mono text-foreground">{vectorStats?.activeModel ?? 'None'}</p>
+                        </div>
+                        <div>
+                            <p className="text-[11px] text-muted-foreground">Storage encoding</p>
+                            <p className="font-mono text-foreground">
+                                {vectorStats?.binaryQuantized ? 'Int8 SQ8 quantized' : 'Float32'}
+                            </p>
+                        </div>
+                        <div>
+                            <p className="text-[11px] text-muted-foreground">Retrieval pipeline</p>
+                            <p className="font-mono text-foreground">Convex Fusion · 8,192 ctx · 1,500 chars</p>
+                        </div>
+                        <div>
+                            <p className="text-[11px] text-muted-foreground">Last built</p>
+                            <p className="font-mono text-foreground">
+                                {vectorStats?.indexedAt
+                                    ? new Date(vectorStats.indexedAt).toLocaleString()
+                                    : 'Never'}
+                            </p>
+                        </div>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }

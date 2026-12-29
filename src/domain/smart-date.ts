@@ -38,7 +38,7 @@ function formatSmartDateResult(
 
 export function parseSmartDate(input: string, now = new Date()): SmartDateResult {
     const value = input.trim();
-    if (!value) throw new SmartDateError('Enter a date or a supported Notion expression.');
+    if (!value) throw new SmartDateError('Enter a date or a natural relative date expression.');
 
     const compact = /^@(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(value);
     if (compact) {

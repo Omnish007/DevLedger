@@ -28,7 +28,9 @@
         color: var(--foreground);
         overflow: hidden;
         font-family: var(--font-ui);
-        font-size: 14px;
+        font-size: 13.5px;
+        line-height: 1.48;
+        font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
         font-synthesis: none;
         text-rendering: optimizeLegibility;
         -webkit-font-smoothing: antialiased;
@@ -212,38 +214,75 @@
         flex-wrap: wrap;
         align-items: flex-end;
         justify-content: space-between;
-        gap: 0.85rem 1.25rem;
-        padding-bottom: 1rem;
-        border-bottom: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+        gap: 0.75rem 1.25rem;
+        padding-bottom: 0.85rem;
+        border-bottom: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
     }
     .workspace-page-eyebrow {
-        margin-bottom: 0.15rem;
+        margin-bottom: 0.1rem;
         color: var(--muted-foreground);
-        font-size: 0.75rem;
-        font-weight: 600;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
+        font-size: 0.72rem;
+        font-weight: 500;
+        letter-spacing: 0.01em;
     }
     .workspace-page-title {
         color: var(--foreground);
-        font-size: 1.5rem;
-        font-weight: 660;
-        letter-spacing: -0.025em;
+        font-size: 1.375rem;
+        font-weight: 600;
+        letter-spacing: -0.022em;
         line-height: 1.2;
     }
     .workspace-page-description {
         color: var(--muted-foreground);
-        font-size: 0.875rem;
-        line-height: 1.5;
+        font-size: 0.8125rem;
+        line-height: 1.45;
     }
 
     .workspace-surface {
         min-width: 0;
         overflow: hidden;
-        border: 1px solid var(--border);
+        border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
         border-radius: var(--workspace-radius);
         background: var(--card);
         box-shadow: var(--shadow-xs);
+    }
+    .settings-group {
+        min-width: 0;
+        overflow: hidden;
+        border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
+        border-radius: var(--workspace-radius);
+        background: var(--card);
+    }
+    .settings-group-label {
+        margin-bottom: 0.45rem;
+        padding-inline: 0.125rem;
+        color: var(--muted-foreground);
+        font-size: 0.72rem;
+        font-weight: 550;
+        letter-spacing: 0.03em;
+    }
+    .settings-row {
+        display: flex;
+        min-height: 3.35rem;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.25rem;
+        padding: 0.8rem 1rem;
+    }
+    .settings-row + .settings-row {
+        border-top: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+    }
+    .settings-row-title {
+        color: var(--foreground);
+        font-size: 0.8125rem;
+        font-weight: 550;
+        line-height: 1.3;
+    }
+    .settings-row-desc {
+        color: var(--muted-foreground);
+        font-size: 0.75rem;
+        line-height: 1.4;
     }
     .workspace-segmented {
         display: inline-flex;
@@ -421,24 +460,31 @@
     }
     .notes-writing-canvas {
         width: 100%;
-        max-width: 840px;
+        max-width: 780px;
         min-height: min-content;
         margin-inline: 0;
         flex: 0 0 auto;
     }
     .notes-writing-canvas .note-title {
-        font-size: 1.625rem;
-        line-height: 1.25;
-        font-weight: 660;
-        letter-spacing: -0.025em;
+        font-size: 1.75rem;
+        line-height: 1.22;
+        font-weight: 680;
+        letter-spacing: -0.028em;
     }
     .notes-writing-canvas .prose-editor {
         color: var(--foreground);
-        font-size: 0.94rem;
-        line-height: 1.75;
+        font-size: 0.9375rem;
+        line-height: 1.72;
     }
     .notes-writing-canvas .prose-editor p {
-        max-width: 74ch;
+        max-width: 72ch;
+    }
+    .notes-writing-canvas .prose-editor :not(pre) > code {
+        border: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+        border-radius: 0.3rem;
+        background: var(--surface-subtle);
+        padding: 0.08rem 0.35rem;
+        font-size: 0.84em;
     }
     @media (max-width: 1040px) {
         .notes-workspace .notes-sidebar {
@@ -839,12 +885,24 @@
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    margin: 1.25rem 0 2.5rem;
+    margin: 2.25rem 0 2.75rem;
     table-layout: fixed;
     border-radius: 0.625rem;
     overflow: hidden;
     background: color-mix(in oklab, var(--card) 82%, transparent);
     box-shadow: 0 0 0 1px color-mix(in oklab, var(--border) 82%, transparent);
+}
+.prose-editor tr:first-child > :first-child {
+    border-top-left-radius: 0.625rem;
+}
+.prose-editor tr:first-child > :last-child {
+    border-top-right-radius: 0.625rem;
+}
+.prose-editor tr:last-child > :first-child {
+    border-bottom-left-radius: 0.625rem;
+}
+.prose-editor tr:last-child > :last-child {
+    border-bottom-right-radius: 0.625rem;
 }
 .prose-editor th,
 .prose-editor td {
@@ -876,9 +934,56 @@
 .prose-editor tbody tr:hover td {
     background: color-mix(in oklab, var(--surface-subtle) 42%, transparent);
 }
+.prose-editor td > .note-cell-clip,
+.prose-editor th > .note-cell-clip {
+    position: relative;
+    max-height: max(1.35rem, calc(var(--note-row-h, 76px) - 1.1rem));
+    overflow: hidden;
+}
+.prose-editor td[data-overflowing='true']:not([data-active-cell='true']) > .note-cell-clip::after,
+.prose-editor th[data-overflowing='true']:not([data-active-cell='true']) > .note-cell-clip::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 1.35rem;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--card) 96%, transparent));
+}
+.prose-editor
+    tbody
+    tr:hover
+    td[data-overflowing='true']:not([data-active-cell='true'])
+    > .note-cell-clip::after {
+    background: linear-gradient(
+        to bottom,
+        transparent,
+        color-mix(in oklab, var(--surface-subtle) 65%, var(--card) 35%)
+    );
+}
+.prose-editor th[data-overflowing='true']:not([data-active-cell='true']) > .note-cell-clip::after {
+    background: linear-gradient(
+        to bottom,
+        transparent,
+        color-mix(in oklab, var(--surface-subtle) 92%, var(--primary) 6%)
+    );
+}
+.prose-editor td[data-active-cell='true']:not(.selectedCell),
+.prose-editor th[data-active-cell='true']:not(.selectedCell) {
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--primary) 45%, transparent);
+    background: color-mix(in oklab, var(--card) 96%, var(--primary) 4%);
+}
+.prose-editor td[data-active-cell='true']:not(.selectedCell) > .note-cell-clip,
+.prose-editor th[data-active-cell='true']:not(.selectedCell) > .note-cell-clip {
+    max-height: min(420px, 55vh);
+    overflow-x: auto;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+    scrollbar-width: thin;
+}
 .prose-editor .selectedCell {
-    background: color-mix(in oklab, var(--primary) 15%, transparent) !important;
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 42%, transparent);
+    background: color-mix(in oklab, var(--primary) 16%, transparent) !important;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 50%, transparent) !important;
 }
 
 .prose-editor a.note-contact-mention {

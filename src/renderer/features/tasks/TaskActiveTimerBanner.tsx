@@ -3,7 +3,7 @@ import type { ActiveTimerRecord } from '@shared/contracts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { toDateTimeLocalInput } from '@/lib/utils';
+import { cn, toDateTimeLocalInput } from '@/lib/utils';
 
 interface TaskActiveTimerBannerProps {
     activeTimer: ActiveTimerRecord;
@@ -30,60 +30,82 @@ export function TaskActiveTimerBanner({
     onStopTimer,
     onRecoverTimer,
 }: TaskActiveTimerBannerProps) {
+    const needsWarning = activeTimer.recoveryRequired || elapsedHours >= 8 || crossedLocalDay;
     return (
         <>
-            <div
-                className={`task-timer flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2.5 ${activeTimer.recoveryRequired || elapsedHours >= 8 || crossedLocalDay ? 'border-warning/25 bg-warning/5' : 'border-border'}`}
-            >
-                <span className="size-2 shrink-0 rounded-full bg-primary" />
-                <div className="min-w-0 flex-1 text-xs">
-                    <button
-                        type="button"
-                        onClick={() => onInspectTask(activeTimer.taskId)}
-                        className="inline-flex min-h-6 items-center text-left font-medium hover:underline"
+            <div className={cn('settings-group task-timer', needsWarning && 'border-warning/35')}>
+                <div className="settings-row py-2.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span
+                            aria-hidden="true"
+                            className={cn(
+                                'size-1.5 shrink-0 rounded-full',
+                                needsWarning ? 'bg-warning' : 'bg-success',
+                            )}
+                        />
+                        <div className="min-w-0 flex-1">
+                            <button
+                                type="button"
+                                onClick={() => onInspectTask(activeTimer.taskId)}
+                                className="truncate text-left text-[13px] font-medium text-foreground hover:text-primary hover:underline"
+                            >
+                                <span className="font-normal text-muted-foreground">
+                                    {activeTimer.recoveryRequired ? 'Interrupted timer' : 'Timer running'} ·{' '}
+                                </span>
+                                {timerTitle}
+                            </button>
+                            <p className="font-mono text-[12px] font-medium text-foreground tabular-nums">
+                                {elapsedLabel}
+                            </p>
+                        </div>
+                    </div>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 shrink-0 gap-1.5 px-2.5 text-xs"
+                        disabled={activeTimer.recoveryRequired}
+                        onClick={() => void onStopTimer(activeTimer.taskId)}
                     >
-                        {activeTimer.recoveryRequired ? 'Interrupted timer needs review' : 'Timer running'} ·{' '}
-                        {timerTitle}
-                    </button>
-                    <p className="font-mono text-sm font-semibold tabular-nums">{elapsedLabel}</p>
+                        <Square className="size-3" aria-hidden="true" />
+                        Stop timer
+                    </Button>
                 </div>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={activeTimer.recoveryRequired}
-                    onClick={() => void onStopTimer(activeTimer.taskId)}
-                >
-                    <Square className="size-3.5" />
-                    Stop timer
-                </Button>
             </div>
             {activeTimer.recoveryRequired && (
-                <Alert className="border-warning/25 bg-warning/5">
+                <Alert className="border-warning/25 bg-warning-subtle/50">
                     <AlertDescription className="space-y-3 text-xs">
-                        <p className="font-semibold">Confirm interrupted work session</p>
+                        <p className="font-medium text-warning-foreground">
+                            Confirm interrupted work session
+                        </p>
                         <Input
                             type="datetime-local"
                             value={recoveryEndAt}
                             onChange={(e) => onRecoveryEndAtChange(e.target.value)}
                             max={toDateTimeLocalInput(new Date())}
                             min={toDateTimeLocalInput(new Date(activeTimer.startedAt))}
-                            className="max-w-xs"
+                            className="h-8 max-w-xs text-xs"
                         />
                         <div className="flex gap-2">
                             <Button
                                 size="sm"
+                                className="h-8 text-xs"
                                 onClick={() => void onRecoverTimer('stop')}
                                 disabled={!recoveryEndAt}
                             >
                                 Save confirmed time
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => void onRecoverTimer('resume')}>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 text-xs"
+                                onClick={() => void onRecoverTimer('resume')}
+                            >
                                 Continue from now
                             </Button>
                             <Button
                                 size="sm"
                                 variant="ghost"
-                                className="text-danger"
+                                className="h-8 text-xs text-danger-foreground"
                                 onClick={() => void onRecoverTimer('discard')}
                             >
                                 Discard

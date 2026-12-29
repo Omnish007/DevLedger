@@ -32,43 +32,54 @@ export function DashboardActiveTimerBanner({
     }
 
     return (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-3 text-xs">
-            <div className="flex min-w-0 items-center gap-2.5">
-                <span className="size-2 shrink-0 rounded-full bg-primary" />
-                <div className="min-w-0">
-                    <p className="font-medium text-foreground">
-                        {timerDetail.recoveryRequired ? 'Timer needs review' : 'Active focus session'} ·{' '}
-                        <button
-                            type="button"
-                            className="inline-flex min-h-6 items-center text-left font-semibold text-primary hover:underline"
-                            onClick={() =>
-                                onNavigateTarget({
-                                    view: 'tasks',
-                                    recordId: timerDetail.taskId,
-                                    projectId: timerDetail.projectId,
-                                })
-                            }
-                        >
-                            {timerDetail.taskTitle}
-                        </button>
-                    </p>
-                    <p className="text-muted-foreground">
-                        Started {formatRelative(timerDetail.startedAt)} · {projectName}
-                    </p>
+        <div className="settings-group">
+            <div className="settings-row py-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span
+                        aria-hidden="true"
+                        className={
+                            timerDetail.recoveryRequired
+                                ? 'size-1.5 shrink-0 rounded-full bg-warning'
+                                : 'size-1.5 shrink-0 rounded-full bg-success'
+                        }
+                    />
+                    <div className="min-w-0">
+                        <p className="truncate text-[13px] text-foreground">
+                            <span className="text-muted-foreground">
+                                {timerDetail.recoveryRequired ? 'Timer needs review' : 'Focusing'} ·{' '}
+                            </span>
+                            <button
+                                type="button"
+                                className="font-medium text-foreground hover:text-primary hover:underline"
+                                onClick={() =>
+                                    onNavigateTarget({
+                                        view: 'tasks',
+                                        recordId: timerDetail.taskId,
+                                        projectId: timerDetail.projectId,
+                                    })
+                                }
+                            >
+                                {timerDetail.taskTitle}
+                            </button>
+                        </p>
+                        <p className="text-[11px] text-muted-foreground tabular-nums">
+                            Started {formatRelative(timerDetail.startedAt)} · {projectName}
+                        </p>
+                    </div>
                 </div>
+                {!timerDetail.recoveryRequired && onStopTimer && (
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 shrink-0 gap-1.5 px-2.5 text-xs"
+                        disabled={stopping}
+                        onClick={() => void handleStop()}
+                    >
+                        <Square className="size-3" aria-hidden="true" />
+                        Stop timer
+                    </Button>
+                )}
             </div>
-            {!timerDetail.recoveryRequired && onStopTimer && (
-                <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 gap-1.5 text-xs"
-                    disabled={stopping}
-                    onClick={() => void handleStop()}
-                >
-                    <Square className="size-3" />
-                    Stop timer
-                </Button>
-            )}
         </div>
     );
 }

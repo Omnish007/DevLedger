@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { CURRENT_SCHEMA_VERSION, MIGRATIONS } from './schema.ts';
+import { backfillNoteSearchFields } from './migrations-v26.ts';
 
 export class DatabaseHealthError extends Error {
     constructor(message: string, options?: ErrorOptions) {
@@ -32,6 +33,7 @@ export function openDatabase(databasePath: string): Database.Database {
         }
 
         applyMigrations(db);
+        backfillNoteSearchFields(db);
         return db;
     } catch (error) {
         if (db.open) db.close();
@@ -49,11 +51,25 @@ function applyMigrations(db: Database.Database): void {
 
     for (const migration of MIGRATIONS) {
         if (migration.version <= current) continue;
-        const apply = db.transaction(() => {
-            db.exec(migration.sql);
-            db.pragma(`user_version = ${migration.version}`);
-        });
-        apply.immediate();
+        const disableFk = 'disableForeignKeys' in migration && migration.disableForeignKeys === true;
+        if (disableFk) db.pragma('foreign_keys = OFF');
+        try {
+            const apply = db.transaction(() => {
+                db.exec(migration.sql);
+                db.pragma(`user_version = ${migration.version}`);
+                if (disableFk) {
+                    const violations = db.pragma('foreign_key_check') as Array<Record<string, unknown>>;
+                    if (violations.length > 0) {
+                        throw new DatabaseHealthError(
+                            `Migration v${migration.version} introduced ${violations.length} foreign key violation(s).`,
+                        );
+                    }
+                }
+            });
+            apply.immediate();
+        } finally {
+            if (disableFk) db.pragma('foreign_keys = ON');
+        }
     }
 }
 

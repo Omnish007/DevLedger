@@ -34,30 +34,30 @@ export function ContactListSidebar({
     onRequestDelete,
 }: ContactListSidebarProps) {
     return (
-        <aside className="flex flex-col border-b border-border bg-sidebar/35 lg:border-b-0 lg:border-r">
-            <div className="divide-y divide-border/75 overflow-y-auto">
+        <aside className="flex flex-col border-b border-border/70 bg-sidebar/25 lg:border-b-0 lg:border-r">
+            <div className="divide-y divide-border/65 overflow-y-auto">
                 {contacts.map((contact) => {
                     const initials = contactInitials(contact.name);
                     const isSelected = activeContactId === contact.id;
                     const row = (
                         <div
-                            className={`contact-list-item group flex items-center gap-2.5 border-l-2 px-3.5 py-2.5 transition-colors ${isSelected ? 'border-l-primary/75 bg-accent/70' : 'border-l-transparent hover:bg-surface-subtle'}`}
+                            className={`contact-list-item group flex items-center gap-2.5 border-l-2 px-3.5 py-2.5 transition-colors ${isSelected ? 'border-l-primary/75 bg-accent/70' : 'border-l-transparent hover:bg-surface-hover/45'}`}
                         >
                             <button
                                 type="button"
                                 onClick={() => onSelect(contact.id)}
-                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                             >
-                                <Avatar className="size-8 shrink-0 rounded-lg border border-border/70">
-                                    <AvatarFallback className="rounded-lg text-xs font-medium">
+                                <Avatar className="size-8 shrink-0 rounded-lg border border-border/65">
+                                    <AvatarFallback className="rounded-lg text-[11px] font-medium">
                                         {initials || <UserRound className="size-3.5" />}
                                     </AvatarFallback>
                                 </Avatar>
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-sm font-medium text-foreground">
+                                    <p className="truncate text-[13px] font-medium text-foreground">
                                         {contact.name}
                                     </p>
-                                    <p className="truncate text-xs capitalize text-muted-foreground">
+                                    <p className="truncate text-[11.5px] capitalize text-muted-foreground">
                                         {contact.role.replaceAll('_', ' ')}
                                         {contact.company ? ` · ${contact.company}` : ''}
                                     </p>

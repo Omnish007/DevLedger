@@ -164,24 +164,19 @@ export function startTableRowResizeDrag({
     event.stopPropagation();
     const canvasRect = canvas.getBoundingClientRect();
     const startY = event.clientY;
-    const startHeight = Math.round(divider.height);
-    const rowRect = divider.rowEl.getBoundingClientRect();
-    const rowTop = rowRect.top - canvasRect.top;
     const targetCell = divider.rowEl.cells[0];
     if (!targetCell) return () => undefined;
-
-    // Measure minimum intrinsic cell content height once so shrinking preview accurately shows content clamping.
-    let minContentHeight = 36;
+    // Collapse any expanded active cell in this row so dragging measures and previews the real row height.
     for (let i = 0; i < divider.rowEl.cells.length; i += 1) {
-        const cell = divider.rowEl.cells[i]!;
-        const computed = window.getComputedStyle(cell);
-        const padY = (parseFloat(computed.paddingTop) || 0) + (parseFloat(computed.paddingBottom) || 0);
-        let innerHeight = 0;
-        for (let c = 0; c < cell.children.length; c += 1) {
-            innerHeight += cell.children[c]!.getBoundingClientRect().height;
-        }
-        minContentHeight = Math.max(minContentHeight, Math.ceil(innerHeight + padY + 4));
+        divider.rowEl.cells[i]!.removeAttribute('data-active-cell');
     }
+    const rowRect = divider.rowEl.getBoundingClientRect();
+    const rowTop = rowRect.top - canvasRect.top;
+    const startHeight = Math.round(rowRect.height);
+
+    // Allow shrinking rows down to a single-line compact height (like Google Sheets); overflowing
+    // cell text stays clipped in `.note-cell-clip` and expands automatically when clicked.
+    const minContentHeight = 36;
 
     isDraggingRef.current = true;
     clearHideTimer();
@@ -205,7 +200,7 @@ export function startTableRowResizeDrag({
             deltaPx,
             clampedToContent,
             label: clampedToContent
-                ? `Row ${divider.rowIndex + 1} · ${actualHeight}px (min content)`
+                ? `Row ${divider.rowIndex + 1} · ${actualHeight}px (min)`
                 : `Row ${divider.rowIndex + 1} · ${actualHeight}px${deltaPx === 0 ? '' : ` (${deltaPx > 0 ? `+${deltaPx}` : deltaPx}px)`}`,
         });
     };
@@ -213,7 +208,7 @@ export function startTableRowResizeDrag({
     publishRowPreview(startHeight);
 
     const onMove = (moveEvent: MouseEvent) => {
-        latestHeight = Math.min(420, Math.max(36, Math.round(startHeight + (moveEvent.clientY - startY))));
+        latestHeight = Math.min(480, Math.max(36, Math.round(startHeight + (moveEvent.clientY - startY))));
         publishRowPreview(latestHeight);
     };
 

@@ -1,21 +1,23 @@
-import type { SearchInput, SearchResult } from '../../../shared/contracts.js';
+import type { SearchInput, SearchResult, SearchV2Response } from '../../../shared/contracts.js';
 import { escapeLikeQuery } from '../../../domain/pagination.ts';
 import { parseSearchQuery } from '../../../domain/search-query.ts';
+import { fuseByRrf, localDayBoundsUtc, type RankedIdItem } from '../../../domain/search-text.ts';
 import { buildLexicalQueryPlan } from '../../../domain/validation.ts';
 import { WorkspaceDashboardService } from './dashboard.ts';
 import {
-    type WorkspaceSearchContext,
-    searchContacts,
-    searchDocuments,
-    searchNotes,
-    searchProjects,
-    searchTasks,
+    countHiddenNotes,
+    type SearchEntityContext,
+    searchContactsRanked,
+    searchDocumentsRanked,
+    searchNotesRanked,
+    searchProjectsRanked,
+    searchTasksRanked,
 } from './search-entities.ts';
 
-interface ScoredHit {
-    result: SearchResult;
-    score: number;
-    matchedTokens: Set<string>;
+export interface SearchV2Options {
+    cloudMcpOnly?: boolean | undefined;
+    allowedProjectIds?: string[] | null | undefined;
+    offset?: number | undefined;
 }
 
 export class WorkspaceSearchService extends WorkspaceDashboardService {
@@ -27,126 +29,175 @@ export class WorkspaceSearchService extends WorkspaceDashboardService {
         }
     }
 
-    private tokenOverlapBonus(title: string, text: string, tokens: readonly string[]): number {
-        if (!tokens.length) return 0;
-        const lowerTitle = title.toLowerCase();
-        const lowerCombined = `${lowerTitle} ${text.toLowerCase()}`;
-        let matched = 0;
-        let titleMatches = 0;
-        for (const token of tokens) {
-            if (lowerCombined.includes(token)) matched += 1;
-            if (lowerTitle.includes(token)) titleMatches += 1;
+    private resolveProjectFilter(nameOrHint: string, explicitProjectId: string | null): string | null {
+        const needle = nameOrHint.trim();
+        const exact = this.db
+            .prepare(
+                `SELECT id, name FROM projects WHERE deleted_at IS NULL
+                 AND (name = ? COLLATE NOCASE OR slug = ? COLLATE NOCASE) LIMIT 2`,
+            )
+            .all(needle, needle) as Array<{ id: string; name: string }>;
+        const candidates = exact.length
+            ? exact
+            : (this.db
+                  .prepare(
+                      `SELECT id, name FROM projects WHERE deleted_at IS NULL
+                       AND (name LIKE ? ESCAPE '\\' OR aliases_json LIKE ? ESCAPE '\\')
+                       ORDER BY name LIMIT 3`,
+                  )
+                  .all(`%${escapeLikeQuery(needle)}%`, `%${escapeLikeQuery(needle)}%`) as Array<{
+                  id: string;
+                  name: string;
+              }>);
+        if (candidates.length > 1) {
+            throw new Error(`Project filter “${needle}” is ambiguous. Use its full name.`);
         }
-        return (matched / tokens.length) * 140 + (titleMatches / tokens.length) * 160;
+        if (!candidates.length) return null;
+        if (explicitProjectId && explicitProjectId !== candidates[0]!.id) return null;
+        return candidates[0]!.id;
     }
 
-    private titleMatchBonus(title: string, rawTextQuery: string, tokens: readonly string[]): number {
-        const needle = rawTextQuery.trim().toLowerCase();
-        if (!needle) return 0;
-        const lowerTitle = title.toLowerCase();
-        if (lowerTitle === needle) return 550;
-        if (lowerTitle.startsWith(needle)) return 320;
-        if (lowerTitle.includes(needle)) return 190;
-        return this.tokenOverlapBonus(title, '', tokens);
+    private resolveFolderFilter(folderPath: string, projectId: string | null): string | null {
+        const leaf = folderPath
+            .split('/')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .at(-1);
+        if (!leaf) return null;
+        const row = this.db
+            .prepare(
+                `SELECT id FROM note_folders WHERE deleted_at IS NULL
+                 AND (? IS NULL OR project_id = ?) AND lower(name) = lower(?) LIMIT 1`,
+            )
+            .get(projectId, projectId, leaf) as { id: string } | undefined;
+        return row?.id ?? null;
     }
 
     search(input: SearchInput): SearchResult[] {
         return this.searchScored(input).map((entry) => entry.result);
     }
 
-    searchScored(input: SearchInput): Array<{ result: SearchResult; score: number }> {
-        const filters = parseSearchQuery(input.query);
-        const plan = buildLexicalQueryPlan(filters.text);
-        const types = new Set(input.types ?? ['project', 'note', 'task', 'document', 'contact']);
-        if (filters.entityType) {
-            if (types.has(filters.entityType)) {
-                for (const type of [...types]) if (type !== filters.entityType) types.delete(type);
-            } else return [];
-        }
-        if (filters.status) {
-            if (types.has('task')) {
-                for (const type of [...types]) if (type !== 'task') types.delete(type);
-            } else return [];
-        }
-        const limit = Math.min(Math.max(input.limit ?? 30, 1), 50);
-        let projectParam = input.projectId ?? null;
+    searchV2(input: SearchInput, options: SearchV2Options = {}): SearchV2Response<SearchResult> {
+        const limit = Math.min(Math.max(input.limit ?? 15, 1), 50);
+        const offset = Math.max(options.offset ?? 0, 0);
+        const queryVariants = [
+            input.query,
+            ...(input.queries ?? []).filter((q) => q.trim() && q.trim() !== input.query.trim()),
+        ].slice(0, 4);
 
-        if (filters.project) {
-            const exact = this.db
-                .prepare(
-                    'SELECT id, name FROM projects WHERE deleted_at IS NULL AND name = ? COLLATE NOCASE LIMIT 2',
-                )
-                .all(filters.project) as Array<{ id: string; name: string }>;
-            const candidates = exact.length
-                ? exact
-                : (this.db
-                      .prepare(
-                          "SELECT id, name FROM projects WHERE deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 3",
-                      )
-                      .all(`%${escapeLikeQuery(filters.project)}%`) as Array<{ id: string; name: string }>);
-            if (candidates.length > 1)
-                throw new Error(`Project filter “${filters.project}” is ambiguous. Use its full name.`);
-            if (!candidates.length || (projectParam && projectParam !== candidates[0]!.id)) return [];
-            projectParam = candidates[0]!.id;
+        const allLists: Array<Array<RankedIdItem<SearchResult>>> = [];
+        const allWeights: number[] = [];
+        let resolvedProjectId: string | null = input.projectId ?? null;
+        let queryText = '';
+
+        for (let i = 0; i < queryVariants.length; i += 1) {
+            const variant = queryVariants[i]!;
+            const filters = parseSearchQuery(variant);
+            const plan = buildLexicalQueryPlan(filters.text);
+            const types = new Set(input.types ?? ['project', 'note', 'task', 'document', 'contact']);
+            if (filters.entityType) {
+                if (types.has(filters.entityType)) {
+                    for (const t of [...types]) if (t !== filters.entityType) types.delete(t);
+                } else continue;
+            }
+            if (filters.status) {
+                if (types.has('task')) {
+                    for (const t of [...types]) if (t !== 'task') types.delete(t);
+                } else continue;
+            }
+            let projectParam = input.projectId ?? null;
+            if (filters.project) {
+                projectParam = this.resolveProjectFilter(filters.project, projectParam);
+                if (!projectParam) continue;
+                resolvedProjectId = projectParam;
+            }
+            if (
+                !plan.strictFts &&
+                !filters.tag &&
+                !filters.project &&
+                !filters.folder &&
+                !filters.entityType &&
+                !filters.extension &&
+                !filters.status &&
+                !filters.after &&
+                !filters.before
+            ) {
+                continue;
+            }
+            const tagName = filters.tag ?? null;
+            if (
+                tagName &&
+                !this.db.prepare('SELECT id FROM tags WHERE name = ? COLLATE NOCASE').get(tagName)
+            ) {
+                continue;
+            }
+            const folderIdFilter = filters.folder
+                ? this.resolveFolderFilter(filters.folder, projectParam)
+                : null;
+            if (filters.folder && !folderIdFilter) continue;
+
+            if (i === 0) queryText = filters.text.trim().toLowerCase();
+            // Timezone-safe local calendar date boundaries (fixes UTC vs localtime mismatch).
+            const after = filters.after ? localDayBoundsUtc(filters.after, input.timeZone).startIso : null;
+            const before = filters.before ? localDayBoundsUtc(filters.before, input.timeZone).endIso : null;
+            const context: SearchEntityContext = {
+                db: this.db,
+                filters,
+                plan,
+                projectParam,
+                folderIdFilter,
+                tagName,
+                after,
+                before,
+                includeArchived: Boolean(input.includeArchived || filters.includeArchived),
+                hasText: Boolean(plan.strictFts),
+                escapedRaw: `%${escapeLikeQuery(filters.text.trim().toLowerCase())}%`,
+                limit: Math.min(50, limit + offset + 10),
+                cloudMcpOnly: options.cloudMcpOnly,
+                allowedProjectIds: options.allowedProjectIds,
+                runSafeFts: (fn) => this.runSafeFts(fn),
+            };
+            const variantFactor = i === 0 ? 1 : 0.8;
+            const push = (res: { lists: Array<Array<RankedIdItem<SearchResult>>>; weights: number[] }) => {
+                allLists.push(...res.lists);
+                allWeights.push(...res.weights.map((w) => w * variantFactor));
+            };
+            if (types.has('note')) push(searchNotesRanked(context));
+            if (types.has('task')) push(searchTasksRanked(context));
+            if (types.has('document')) push(searchDocumentsRanked(context));
+            if (types.has('contact')) push(searchContactsRanked(context));
+            if (types.has('project')) push(searchProjectsRanked(context));
         }
 
-        if (
-            !plan.strictFts &&
-            !filters.tag &&
-            !filters.project &&
-            !filters.entityType &&
-            !filters.extension &&
-            !filters.status &&
-            !filters.after &&
-            !filters.before
-        ) {
-            return [];
-        }
-        const tagName = filters.tag ?? null;
-        if (tagName && !this.db.prepare('SELECT id FROM tags WHERE name = ? COLLATE NOCASE').get(tagName)) {
-            return [];
-        }
-
-        const hasText = Boolean(plan.strictFts);
-        const hits = new Map<string, ScoredHit>();
-        const context: WorkspaceSearchContext = {
-            db: this.db,
-            filters,
-            plan,
-            projectParam,
-            tagName,
-            after: filters.after ? `${filters.after}T00:00:00.000Z` : null,
-            before: filters.before ? `${filters.before}T00:00:00.000Z` : null,
-            hasText,
-            escapedRaw: `%${escapeLikeQuery(filters.text.trim().toLowerCase())}%`,
-            limit,
-            runSafeFts: (queryFn) => this.runSafeFts(queryFn),
-            tokenOverlapBonus: (title, text, tokens) => this.tokenOverlapBonus(title, text, tokens),
-            recordHit: (result, score) => {
-                const key = `${result.type}:${result.id}`;
-                const computed =
-                    score +
-                    (hasText ? this.titleMatchBonus(result.title, filters.text, plan.contentTokens) : 0);
-                const existing = hits.get(key);
-                if (!existing || computed > existing.score) {
-                    hits.set(key, {
-                        result,
-                        score: computed,
-                        matchedTokens: new Set(plan.contentTokens),
-                    });
-                }
+        const fused = fuseByRrf(allLists, {
+            k: 60,
+            weights: allWeights,
+            bonus: (item) => {
+                let b = 0;
+                if (queryText && item.title.toLowerCase() === queryText) b += 0.025;
+                if (item.lifecycleStatus === 'superseded' || item.lifecycleStatus === 'deprecated')
+                    b -= 0.004;
+                if (item.lifecycleStatus === 'accepted') b += 0.002;
+                return b;
             },
+        });
+        const totalMatched = fused.length;
+        const page = fused.slice(offset, offset + limit).map((e) => e.item);
+        const hidden = countHiddenNotes(this.db, resolvedProjectId);
+        const hasMore = offset + page.length < totalMatched;
+        return {
+            items: page,
+            totalMatched,
+            hidden,
+            nextCursor: hasMore ? String(offset + limit) : null,
+            suggestNarrowBy:
+                totalMatched > limit ? ['project', 'folder', 'tag', 'after/before', 'type'] : undefined,
         };
+    }
 
-        if (types.has('note')) searchNotes(context);
-        if (types.has('task')) searchTasks(context);
-        if (types.has('document')) searchDocuments(context);
-        if (types.has('contact')) searchContacts(context);
-        if (types.has('project')) searchProjects(context);
-
-        return [...hits.values()]
-            .sort((a, b) => b.score - a.score || b.result.updatedAt.localeCompare(a.result.updatedAt))
-            .slice(0, limit)
-            .map((entry) => ({ result: entry.result, score: entry.score }));
+    searchScored(input: SearchInput): Array<{ result: SearchResult; score: number }> {
+        const res = this.searchV2(input);
+        // Preserve monotonic descending relevance score for hybrid fusion callers.
+        return res.items.map((result, idx) => ({ result, score: 1000 - idx * 10 }));
     }
 }

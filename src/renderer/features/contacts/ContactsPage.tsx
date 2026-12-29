@@ -309,33 +309,37 @@ export function ContactsPage({
                 <div
                     role="status"
                     aria-label="Loading contacts"
-                    className="contact-shell workspace-surface grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]"
+                    className="contact-shell settings-group grid grid-cols-1 lg:grid-cols-[minmax(280px,330px)_minmax(0,1fr)]"
                 >
-                    <div className="space-y-2.5 border-b border-border p-4 lg:border-b-0 lg:border-r">
+                    <div className="divide-y divide-border/65 border-b border-border/70 lg:border-b-0 lg:border-r">
                         {Array.from({ length: 5 }).map((_, index) => (
-                            <div key={index} className="flex items-center gap-3 rounded-lg p-2">
-                                <Skeleton className="size-9 rounded-full" />
+                            <div key={index} className="flex items-center gap-3 px-3.5 py-2.5">
+                                <Skeleton className="size-8 rounded-lg" />
                                 <div className="flex-1 space-y-1.5">
-                                    <Skeleton className="h-4 w-2/3" />
-                                    <Skeleton className="h-3 w-1/2" />
+                                    <Skeleton className="h-3.5 w-2/3 rounded-sm" />
+                                    <Skeleton className="h-3 w-1/2 rounded-sm" />
                                 </div>
                             </div>
                         ))}
                     </div>
-                    <div className="space-y-4 p-6">
-                        <div className="flex items-center gap-3">
-                            <Skeleton className="size-12 rounded-xl" />
-                            <div className="space-y-2">
-                                <Skeleton className="h-5 w-48" />
-                                <Skeleton className="h-3.5 w-32" />
+                    <div className="space-y-5 p-5 sm:p-6">
+                        <div className="flex items-center gap-3.5">
+                            <Skeleton className="size-11 rounded-lg" />
+                            <div className="space-y-1.5">
+                                <Skeleton className="h-4 w-44 rounded-sm" />
+                                <Skeleton className="h-3 w-28 rounded-sm" />
                             </div>
                         </div>
-                        <Skeleton className="h-24 w-full rounded-xl" />
+                        <div className="grid grid-cols-3 gap-4 border-t border-border/70 pt-4">
+                            <Skeleton className="h-9 rounded-sm" />
+                            <Skeleton className="h-9 rounded-sm" />
+                            <Skeleton className="h-9 rounded-sm" />
+                        </div>
                     </div>
                 </div>
             ) : (
                 activeContact && (
-                    <div className="contact-shell workspace-surface grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
+                    <div className="contact-shell settings-group grid grid-cols-1 lg:grid-cols-[minmax(280px,330px)_minmax(0,1fr)]">
                         <ContactListSidebar
                             contacts={displayContacts}
                             activeContactId={activeContact.id}

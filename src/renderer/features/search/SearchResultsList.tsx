@@ -132,11 +132,11 @@ export function SearchResultsList({
                                 aria-selected={active}
                                 disabled={isEmptyType}
                                 onClick={() => onTypeFilterChange(item.id)}
-                                className={`-mb-px inline-flex min-h-9 items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'cursor-pointer border-primary font-semibold text-foreground' : isEmptyType ? 'cursor-default border-transparent text-muted-foreground/45 opacity-60' : 'cursor-pointer border-transparent text-muted-foreground hover:text-foreground'}`}
+                                className={`-mb-px inline-flex min-h-9 items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'cursor-pointer border-primary font-medium text-foreground' : isEmptyType ? 'cursor-default border-transparent text-muted-foreground/45 opacity-60' : 'cursor-pointer border-transparent text-muted-foreground hover:text-foreground'}`}
                             >
                                 <span>{item.label}</span>
                                 {count > 0 && (
-                                    <span className="tabular-nums text-xs text-muted-foreground">
+                                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                                         {count}
                                     </span>
                                 )}
@@ -187,11 +187,11 @@ export function SearchResultsList({
                             <button
                                 type="button"
                                 onClick={() => onOpenResult(result)}
-                                className="mt-1 inline-flex min-h-6 max-w-full cursor-pointer items-center truncate rounded-sm text-left text-base font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="mt-1 inline-flex min-h-6 max-w-full cursor-pointer items-center truncate rounded-sm text-left text-[15px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 {result.title}
                             </button>
-                            <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+                            <p className="mt-0.5 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
                                 {renderExcerpt(result.excerpt)}
                             </p>
                         </article>

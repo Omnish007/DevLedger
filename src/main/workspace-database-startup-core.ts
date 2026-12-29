@@ -17,6 +17,7 @@ export interface WorkspaceStartupDependencies<TDatabase> {
     closeDatabase(database: TDatabase): void;
     checkDatabaseIntegrity(database: TDatabase): StartupIntegrity;
     fullIntegrityCheck(database: TDatabase): string;
+    repairSearchIndexes?(database: TDatabase): string[];
     validateWorkspaceObjects(database: TDatabase, dataDirectory: string): Promise<void>;
     recoverInterruptedRestore(dataDirectory: string): Promise<RestoreStartupState>;
     rollbackPromotedRestore(dataDirectory: string): Promise<void>;
@@ -71,7 +72,26 @@ export async function initializeWorkspaceDatabaseCore<TDatabase>(
     }
 
     const database = dependencies.openDatabase(databasePath);
-    const health = dependencies.checkDatabaseIntegrity(database);
+    let health = dependencies.checkDatabaseIntegrity(database);
+    if (health.quickCheck !== 'ok' && health.foreignKeyViolations === 0 && dependencies.repairSearchIndexes) {
+        try {
+            const repaired = dependencies.repairSearchIndexes(database);
+            if (repaired.length > 0) {
+                health = dependencies.checkDatabaseIntegrity(database);
+                if (health.quickCheck === 'ok' && health.foreignKeyViolations === 0) {
+                    dependencies.logWarning(
+                        `Rebuilt corrupted FTS5 search index(es) during startup: ${repaired.join(', ')}.`,
+                    );
+                    return database;
+                }
+            }
+        } catch (repairError) {
+            dependencies.logWarning(
+                'Automatic FTS5 search index repair failed.',
+                repairError instanceof Error ? repairError.message : 'Unknown error',
+            );
+        }
+    }
     if (health.quickCheck !== 'ok' || health.foreignKeyViolations > 0) {
         dependencies.closeDatabase(database);
         throw new Error(

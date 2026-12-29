@@ -7,6 +7,7 @@ import type {
     DashboardSummary,
     NoteInput,
     NoteRecord,
+    ProjectDeleteMode,
     ProjectInput,
     ProjectRecord,
     ProjectStatus,
@@ -184,6 +185,24 @@ export function WorkspaceRoutes({
                     onRestore={async (id: string) => {
                         await window.devLedger.projects.restore(id);
                         toast.success('Project restored');
+                    }}
+                    onRemove={async (id: string, mode: ProjectDeleteMode) => {
+                        const res = await window.devLedger.projects.remove(id, mode);
+                        if (mode === 'detach') {
+                            const kept = res.detachedTasks + res.detachedNotes + res.detachedDocuments;
+                            toast.success(
+                                kept > 0
+                                    ? `Project moved to trash (${kept} ${kept === 1 ? 'item' : 'items'} kept without a project).`
+                                    : 'Project moved to trash.',
+                            );
+                        } else {
+                            toast.success(
+                                res.detachedLockedNotes > 0
+                                    ? `Project and items moved to trash (${res.detachedLockedNotes} locked note${res.detachedLockedNotes === 1 ? '' : 's'} kept unassigned).`
+                                    : 'Project and its items moved to trash.',
+                            );
+                        }
+                        await onRefreshAll();
                     }}
                     onExport={async (id: string) => {
                         const p = await window.devLedger.projects.export(id);

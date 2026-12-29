@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Circle, Play } from 'lucide-react';
 import type { TaskRecord, WorkspaceNavigationTarget } from '@shared/contracts';
-import { Badge } from '@/components/ui/badge';
+import { DashboardRowsSkeleton } from '@/components/shared/PageSkeletons';
 import { Button } from '@/components/ui/button';
-import { formatRelative } from '@/lib/utils';
+import { cn, formatRelative } from '@/lib/utils';
 
 interface DashboardReadyTasksSectionProps {
     loading: boolean;
@@ -46,130 +46,143 @@ export function DashboardReadyTasksSection({
             if (startsTimer) setStartingTimer(false);
         }
     }
+
     return (
-        <section className="flex min-w-0 flex-col rounded-[var(--workspace-radius)] border border-border bg-card shadow-[var(--shadow-xs)]">
-            <div className="flex items-center justify-between border-b border-border/75 px-4 py-3">
-                <div>
-                    <div className="flex items-center gap-2">
-                        <h2 className="text-sm font-semibold">Up next (ready to start)</h2>
-                        {readyTasks.length > 0 && (
-                            <Badge variant="secondary" className="tabular-nums">
-                                {readyTasks.length}
-                            </Badge>
-                        )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                        Tasks with all dependencies met and no active blocker
-                    </p>
+        <section>
+            <div className="flex items-center justify-between pr-0.5">
+                <div className="flex items-center gap-2">
+                    <h2 className="settings-group-label mb-0 pb-1.5">Up next</h2>
+                    {readyTasks.length > 0 && (
+                        <span className="mb-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {readyTasks.length}
+                        </span>
+                    )}
                 </div>
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                <button
+                    type="button"
                     onClick={onOpenTasks}
+                    className="mb-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
-                    All tasks <ArrowUpRight className="size-3.5" />
-                </Button>
+                    All tasks <ArrowUpRight className="size-3" />
+                </button>
             </div>
-            {loading ? (
-                <p className="py-10 text-center text-xs text-muted-foreground">Loading workspace…</p>
-            ) : readyTasks.length ? (
-                <div className="divide-y divide-border/60">
-                    {readyTasks.map((task) => (
-                        <div
-                            key={task.id}
-                            className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface-subtle/50"
-                        >
-                            {onCompleteTask ? (
-                                <button
-                                    type="button"
-                                    aria-label={`Complete ${task.title}`}
-                                    disabled={busyTaskIds.has(task.id)}
-                                    onClick={() =>
-                                        void runRowAction(task.id, false, () => onCompleteTask(task.id))
-                                    }
-                                    className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-success-subtle hover:text-success-foreground"
+
+            <div className="settings-group">
+                {loading ? (
+                    <DashboardRowsSkeleton count={4} />
+                ) : readyTasks.length ? (
+                    <div className="divide-y divide-border/65">
+                        {readyTasks.map((task) => {
+                            const priorityDot =
+                                task.priority === 'urgent'
+                                    ? 'bg-danger'
+                                    : task.priority === 'high'
+                                      ? 'bg-warning'
+                                      : null;
+                            return (
+                                <div
+                                    key={task.id}
+                                    className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface-hover/45"
                                 >
-                                    <Circle className="size-4" />
-                                </button>
-                            ) : (
-                                <span
-                                    className={`size-2 shrink-0 rounded-full ${task.priority === 'urgent' ? 'bg-danger' : task.priority === 'high' ? 'bg-warning' : 'bg-primary/70'}`}
-                                    aria-hidden="true"
-                                />
-                            )}
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    onNavigateTarget({
-                                        view: 'tasks',
-                                        recordId: task.id,
-                                        projectId: task.projectId,
-                                    })
-                                }
-                                className="min-w-0 flex-1 text-left"
-                            >
-                                <div className="flex items-center gap-2">
-                                    <span className="truncate text-sm font-medium text-foreground group-hover:text-primary">
-                                        {task.title}
-                                    </span>
-                                    {task.status === 'in_progress' && (
-                                        <Badge variant="info" className="shrink-0">
-                                            In progress
-                                        </Badge>
+                                    {onCompleteTask ? (
+                                        <button
+                                            type="button"
+                                            aria-label={`Complete ${task.title}`}
+                                            disabled={busyTaskIds.has(task.id)}
+                                            onClick={() =>
+                                                void runRowAction(task.id, false, () =>
+                                                    onCompleteTask(task.id),
+                                                )
+                                            }
+                                            className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-success-subtle hover:text-success-foreground"
+                                        >
+                                            <Circle className="size-3.5" />
+                                        </button>
+                                    ) : (
+                                        <span
+                                            className={cn(
+                                                'size-1.5 shrink-0 rounded-full',
+                                                priorityDot ?? 'bg-muted-foreground/40',
+                                            )}
+                                            aria-hidden="true"
+                                        />
                                     )}
-                                </div>
-                                <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                                    <span className="truncate">{projectName(task.projectId)}</span>
-                                    {(task.dueDate || task.dueAt) && (
-                                        <>
-                                            <span>·</span>
-                                            <span className="tabular-nums">
-                                                {formatRelative(task.dueDate ?? task.dueAt!)}
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onNavigateTarget({
+                                                view: 'tasks',
+                                                recordId: task.id,
+                                                projectId: task.projectId,
+                                            })
+                                        }
+                                        className="min-w-0 flex-1 text-left"
+                                    >
+                                        <div className="flex items-center gap-2">
+                                            <span className="truncate text-[13px] font-medium text-foreground group-hover:text-primary">
+                                                {task.title}
                                             </span>
-                                        </>
+                                            {task.status === 'in_progress' && (
+                                                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-info-foreground">
+                                                    <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
+                                                    In progress
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                            <span className="truncate">{projectName(task.projectId)}</span>
+                                            {(task.dueDate || task.dueAt) && (
+                                                <>
+                                                    <span>·</span>
+                                                    <span className="tabular-nums">
+                                                        {formatRelative(task.dueDate ?? task.dueAt!)}
+                                                    </span>
+                                                </>
+                                            )}
+                                            {task.estimateMinutes !== null && (
+                                                <>
+                                                    <span>·</span>
+                                                    <span className="tabular-nums">{task.estimateMinutes}m</span>
+                                                </>
+                                            )}
+                                        </div>
+                                    </button>
+                                    {priorityDot && (
+                                        <span className="hidden shrink-0 items-center gap-1 text-[11px] capitalize text-muted-foreground sm:inline-flex">
+                                            <span aria-hidden="true" className={cn('size-1.5 rounded-full', priorityDot)} />
+                                            {task.priority}
+                                        </span>
                                     )}
-                                    {task.estimateMinutes !== null && (
-                                        <>
-                                            <span>·</span>
-                                            <span className="tabular-nums">{task.estimateMinutes}m</span>
-                                        </>
+                                    {onStartTimer && !hasActiveTimer && (
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="size-7 shrink-0 text-muted-foreground opacity-70 hover:text-foreground group-hover:opacity-100"
+                                            aria-label={`Start timer for ${task.title}`}
+                                            disabled={busyTaskIds.has(task.id) || startingTimer}
+                                            onClick={() =>
+                                                void runRowAction(task.id, true, () => onStartTimer(task.id))
+                                            }
+                                        >
+                                            <Play className="size-3.5" />
+                                        </Button>
                                     )}
                                 </div>
-                            </button>
-                            {(task.priority === 'urgent' || task.priority === 'high') && (
-                                <Badge variant="warning" className="shrink-0 capitalize">
-                                    {task.priority}
-                                </Badge>
-                            )}
-                            {onStartTimer && !hasActiveTimer && (
-                                <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="size-8 shrink-0 text-muted-foreground opacity-70 hover:text-foreground group-hover:opacity-100"
-                                    aria-label={`Start timer for ${task.title}`}
-                                    disabled={busyTaskIds.has(task.id) || startingTimer}
-                                    onClick={() =>
-                                        void runRowAction(task.id, true, () => onStartTimer(task.id))
-                                    }
-                                >
-                                    <Play className="size-3.5" />
-                                </Button>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            ) : (
-                <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center text-xs text-muted-foreground">
-                    <CheckCircle2 className="mb-2 size-4 opacity-70" />
-                    <p className="font-medium text-foreground">No unblocked tasks queued</p>
-                    <p className="mt-0.5">Create a task or resolve a blocker to keep moving.</p>
-                    <Button className="mt-3" size="sm" variant="outline" onClick={onOpenTasks}>
-                        View tasks
-                    </Button>
-                </div>
-            )}
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <div className="flex flex-col items-center justify-center px-6 py-8 text-center text-xs text-muted-foreground">
+                        <CheckCircle2 className="mb-1.5 size-4 opacity-60" />
+                        <p className="font-medium text-foreground">No unblocked tasks queued</p>
+                        <p className="mt-0.5">Create a task or resolve a blocker to keep moving.</p>
+                        <Button className="mt-3 h-7 text-xs" size="sm" variant="outline" onClick={onOpenTasks}>
+                            View tasks
+                        </Button>
+                    </div>
+                )}
+            </div>
         </section>
     );
 }

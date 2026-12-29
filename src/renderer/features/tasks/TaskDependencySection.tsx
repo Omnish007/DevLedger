@@ -9,7 +9,7 @@ import { TASK_STATUS_DOT } from './task-metadata';
 
 interface TaskDependencySectionProps {
     taskId: string;
-    projectId: string;
+    projectId: string | null;
     dependsOn: string[];
     blocks: string[];
     depSummaries: Record<string, RecordSummary>;
@@ -44,7 +44,7 @@ export function TaskDependencySection({
             <div className="flex gap-2">
                 <RemoteRecordPicker
                     entityType="task"
-                    projectId={projectId}
+                    projectId={projectId ?? undefined}
                     excludeId={taskId}
                     value={prereqId}
                     onValueChange={setPrereqId}

@@ -2,6 +2,20 @@ import type { z } from 'zod';
 
 export type ProjectStatus = 'active' | 'on_hold' | 'completed' | 'archived';
 export type ProjectType = 'greenfield' | 'ongoing';
+export type ProjectDeleteMode = 'detach' | 'cascade';
+
+export interface ProjectDeleteResult {
+    mode: ProjectDeleteMode;
+    deletedTasks: number;
+    deletedNotes: number;
+    deletedDocuments: number;
+    deletedFolders: number;
+    detachedTasks: number;
+    detachedNotes: number;
+    detachedDocuments: number;
+    detachedFolders: number;
+    detachedLockedNotes: number;
+}
 export type TaskStatus = 'not_started' | 'in_progress' | 'blocked' | 'waiting' | 'completed' | 'cancelled';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type DocumentStatus =
@@ -43,7 +57,8 @@ export type WorkspaceMutationTopic =
     | 'trash'
     | 'tag'
     | 'link'
-    | 'settings';
+    | 'settings'
+    | 'mcp';
 
 export interface WorkspaceNavigationTarget {
     view: WorkspaceViewId;

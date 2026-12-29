@@ -1,5 +1,6 @@
 import { ArrowUpRight, type LucideIcon } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
 
 export interface DashboardMetricCardItem {
     label: string;
@@ -18,50 +19,55 @@ export function DashboardMetricsGrid({
     loading?: boolean;
 }) {
     return (
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Workspace summary">
+        <section
+            aria-label="Workspace summary"
+            className="settings-group grid grid-cols-2 divide-x divide-y divide-border/70 lg:grid-cols-4 lg:divide-y-0"
+        >
             {metrics.map((item) => {
-                const Icon = item.icon;
                 const valueColor =
                     item.tone === 'danger'
-                        ? 'text-danger'
+                        ? 'text-danger-foreground'
                         : item.tone === 'warning'
-                          ? 'text-warning'
+                          ? 'text-warning-foreground'
                           : 'text-foreground';
-                const iconBg =
+                const dotColor =
                     item.tone === 'danger'
-                        ? 'bg-danger-subtle text-danger-foreground'
+                        ? 'bg-danger'
                         : item.tone === 'warning'
-                          ? 'bg-warning-subtle text-warning-foreground'
-                          : 'bg-surface-subtle text-muted-foreground';
+                          ? 'bg-warning'
+                          : null;
                 return (
                     <button
                         key={item.label}
                         type="button"
                         onClick={item.onClick}
-                        className="group cursor-pointer rounded-[var(--workspace-radius)] border border-border bg-card px-4 py-3.5 text-left shadow-[var(--shadow-xs)] transition-colors hover:border-border hover:bg-surface-subtle/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                        className="group cursor-pointer px-4 py-3 text-left transition-colors hover:bg-surface-hover/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
                         <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-muted-foreground">{item.label}</span>
-                            <span className={`grid size-7 place-items-center rounded-md ${iconBg}`}>
-                                <Icon className="size-3.5" aria-hidden="true" />
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                {dotColor && (
+                                    <span aria-hidden="true" className={cn('size-1.5 rounded-full', dotColor)} />
+                                )}
+                                {item.label}
                             </span>
+                            <ArrowUpRight
+                                className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-80 group-focus-visible:opacity-80"
+                                aria-hidden="true"
+                            />
                         </div>
                         {loading ? (
-                            <Skeleton className="mt-1.5 h-6 w-12" />
+                            <Skeleton className="mt-1 h-5 w-10 rounded-sm" />
                         ) : (
                             <div
-                                className={`mt-1.5 text-2xl font-semibold leading-none tabular-nums tracking-tight ${valueColor}`}
+                                className={cn(
+                                    'mt-1 text-[20px] font-semibold leading-tight tracking-[-0.02em] tabular-nums',
+                                    valueColor,
+                                )}
                             >
                                 {item.value}
                             </div>
                         )}
-                        <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-                            <span className="truncate">{item.hint}</span>
-                            <ArrowUpRight
-                                className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-80 group-focus-visible:opacity-80"
-                                aria-hidden="true"
-                            />
-                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{item.hint}</p>
                     </button>
                 );
             })}

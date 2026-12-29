@@ -285,7 +285,7 @@ export class WorkspaceDashboardService extends WorkspaceTasksService {
                   active_session_id: string | null;
                   heartbeat_at: string | null;
                   title: string;
-                  project_id: string;
+                  project_id: string | null;
               }
             | undefined;
         const activeTimerDetail: DashboardActiveTimerDetail | null = activeTimerRow

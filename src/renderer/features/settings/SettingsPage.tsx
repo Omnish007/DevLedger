@@ -5,6 +5,7 @@ import {
     CheckCircle2,
     FileText,
     HardDriveDownload,
+    Plug,
     ShieldCheck,
     SlidersHorizontal,
     Sparkles,
@@ -24,11 +25,12 @@ import { friendlyError } from '@/lib/utils';
 import { SettingsAiTab } from './SettingsAiTab';
 import { SettingsBackupTab } from './SettingsBackupTab';
 import { SettingsGeneralTab } from './SettingsGeneralTab';
+import { SettingsMcpTab } from './SettingsMcpTab';
 import { SettingsSystemTab } from './SettingsSystemTab';
 import { SettingsTemplatesTab } from './SettingsTemplatesTab';
 import { SettingsVaultTab } from './SettingsVaultTab';
 
-type SectionId = 'general' | 'templates' | 'vault' | 'backups' | 'ai' | 'system';
+type SectionId = 'general' | 'templates' | 'vault' | 'backups' | 'mcp' | 'ai' | 'system';
 
 type Props = {
     metadata: AppMetadata | null;
@@ -63,7 +65,8 @@ const SETTINGS_CATEGORIES: Array<[SectionId, string, typeof SlidersHorizontal]> 
     ['templates', 'Templates', FileText],
     ['vault', 'Vault & Privacy', ShieldCheck],
     ['backups', 'Backups & Restore', HardDriveDownload],
-    ['ai', 'Local AI', Sparkles],
+    ['mcp', 'AI & MCP (BYOB)', Plug],
+    ['ai', 'Offline AI (Optional)', Sparkles],
     ['system', 'Health & Activity', Activity],
 ];
 
@@ -110,7 +113,7 @@ export function SettingsPage(props: Props) {
             <div className="grid gap-6 md:grid-cols-[224px_minmax(0,1fr)]">
                 <nav
                     aria-label="Settings categories"
-                    className="flex h-fit flex-wrap gap-1 rounded-xl border border-border/75 bg-card/65 p-1.5 shadow-[var(--shadow-xs)] md:flex-col md:flex-nowrap"
+                    className="flex h-fit flex-wrap gap-0.5 md:flex-col md:flex-nowrap"
                 >
                     {SETTINGS_CATEGORIES.map(([id, label, Icon]) => (
                         <button
@@ -122,9 +125,9 @@ export function SettingsPage(props: Props) {
                                 setError('');
                                 setMessage('');
                             }}
-                            className={`flex min-h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${section === id ? 'bg-accent font-semibold text-accent-foreground shadow-2xs' : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground'}`}
+                            className={`flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${section === id ? 'bg-accent/80 font-medium text-foreground' : 'text-muted-foreground hover:bg-surface-hover/65 hover:text-foreground'}`}
                         >
-                            <Icon className="size-4 shrink-0 opacity-85" aria-hidden="true" />
+                            <Icon className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
                             <span>{label}</span>
                         </button>
                     ))}
@@ -184,6 +187,7 @@ export function SettingsPage(props: Props) {
                             onClearOfflineBackupDestination={props.onClearOfflineBackupDestination}
                         />
                     )}
+                    {section === 'mcp' && <SettingsMcpTab onMessage={setMessage} onError={setError} />}
                     {section === 'ai' && (
                         <SettingsAiTab
                             settings={props.settings}
