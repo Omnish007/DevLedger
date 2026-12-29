@@ -49,7 +49,8 @@ test('creates a vault, protects a note, excludes it from search and unlocks it a
     await expect(vault.getByText('Unlocked', { exact: true })).toBeVisible();
 
     await createNote(page, title, secretContent);
-    await page.getByRole('button', { name: 'Lock note', exact: true }).click();
+    await page.getByRole('button', { name: 'Note actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Lock note', exact: true }).click();
     await expect(page.getByRole('button', { name: /Locked note/ })).toBeVisible();
 
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -92,11 +93,14 @@ test('creates a vault, protects a note, excludes it from search and unlocks it a
     await expect(desktop.page.getByRole('heading', { name: 'Protected note' })).toBeVisible();
 
     await desktop.page.getByRole('button', { name: 'Unlock note' }).click();
-    await desktop.page.getByRole('button', { name: 'Remove lock', exact: true }).click();
+    await desktop.page.getByRole('button', { name: 'Note actions', exact: true }).click();
+    await desktop.page.getByRole('menuitem', { name: 'Remove lock', exact: true }).click();
     const unprotectConfirm = desktop.page.getByRole('alertdialog');
     await expect(unprotectConfirm).toBeVisible();
     await unprotectConfirm.getByRole('button', { name: 'Remove lock', exact: true }).click();
-    await expect(desktop.page.getByRole('button', { name: 'Lock note', exact: true })).toBeVisible();
+    await desktop.page.getByRole('button', { name: 'Note actions', exact: true }).click();
+    await expect(desktop.page.getByRole('menuitem', { name: 'Lock note', exact: true })).toBeVisible();
+    await desktop.page.keyboard.press('Escape');
     await expect(desktop.page.getByRole('button', { name: title })).toBeVisible();
 });
 

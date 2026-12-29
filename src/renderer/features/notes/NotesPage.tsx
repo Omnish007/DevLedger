@@ -40,11 +40,11 @@ import { NoteEditorOverlays } from './NoteEditorOverlays';
 import { NoteMemoryCardStrip } from './NoteMemoryCardStrip';
 import { NoteStatusBar } from './NoteStatusBar';
 import { NoteLockedPlaceholder } from './NoteLockedPlaceholder';
-import { NoteSelectionTaskMenu } from './NoteSelectionTaskMenu';
 import { NotesSidebar, upsertNoteSorted } from './NotesSidebar';
 import { NoteTableOverlay } from './NoteTableOverlay';
 import { type NoteToTaskDraft } from './NoteToTaskDialog';
 import { SecretBlockVaultContext } from './secret-block-context';
+import { noteContainsSecretBlock } from './secret-block-extension';
 import { insertSmartDateIntoEditor, syncSmartNoteReminder } from './smart-date-ui-helpers';
 import type { TaskItemChecklistConversionRequest } from './TaskItemNodeView';
 import { useNoteSecretBlocks } from './useNoteSecretBlocks';
@@ -773,6 +773,8 @@ export function NotesPage({
                                     noteTitle={selected.title}
                                     locked={selected.locked}
                                     vaultConfigured={vaultStatus.configured}
+                                    showSecretAction={!selected.locked && vaultStatus.configured}
+                                    hasSecretBlocks={!selected.locked && noteContainsSecretBlock(content)}
                                     projectId={projectId}
                                     projectLabel={projectNames[projectId]}
                                     saveState={saveState}
@@ -784,19 +786,15 @@ export function NotesPage({
                                     onTogglePin={togglePin}
                                     onOpenVersions={() => setVersionsOpen(true)}
                                     onConvertToTask={() => void createLinkedTaskFromNote()}
-                                    onLockSelected={() => void lockSelected()}
-                                    onRemoveLock={() => void removeLockSelected()}
-                                    onDeleteSelected={() => void removeSelected()}
-                                />
-                                <NoteEditorToolbar
-                                    editor={editor}
-                                    onInsertDate={insertSmartDateReference}
                                     onImportMarkdown={(e) => void importMarkdownFile(e)}
                                     onExportMarkdown={exportMarkdownFile}
                                     onExportUnlockedMarkdown={secretBlocks.exportUnlockedMarkdown}
                                     onInsertSecretBlock={() => secretBlocks.openCreate()}
-                                    showSecretAction={!selected.locked && vaultStatus.configured}
+                                    onLockSelected={() => void lockSelected()}
+                                    onRemoveLock={() => void removeLockSelected()}
+                                    onDeleteSelected={() => void removeSelected()}
                                 />
+                                <NoteEditorToolbar editor={editor} onInsertDate={insertSmartDateReference} />
                                 <SecretBlockVaultContext.Provider value={secretBlocks.vaultContext}>
                                     <div className="notes-editor-scroll min-h-0 flex-1">
                                         <div
@@ -823,21 +821,6 @@ export function NotesPage({
                                                 editor={editor}
                                                 onClick={handleEditorClick}
                                                 className="notes-editor-content min-h-80 flex-1 py-1"
-                                            />
-                                            <NoteSelectionTaskMenu
-                                                editor={editor}
-                                                canvasRef={writingCanvasRef}
-                                                disabled={selected.locked && !unlockedNote}
-                                                onConvertSelection={(selectedText) => {
-                                                    if (!selectedId) return;
-                                                    setNoteToTaskDraft({
-                                                        noteId: selectedId,
-                                                        noteTitle: title || 'Untitled note',
-                                                        defaultProjectId: projectId,
-                                                        title: selectedText.slice(0, 200),
-                                                        snippet: selectedText,
-                                                    });
-                                                }}
                                             />
                                             <NoteTableOverlay editor={editor} canvasRef={writingCanvasRef} />
                                             {error && (

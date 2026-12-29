@@ -1,11 +1,16 @@
+import { useRef, useState, type ChangeEvent } from 'react';
 import {
     BookOpen,
     Clock3,
+    Download,
+    FileUp,
+    HelpCircle,
     History,
     Link2,
     ListPlus,
     LockKeyhole,
     LockOpen,
+    MoreHorizontal,
     Pin,
     ShieldAlert,
     Trash2,
@@ -19,6 +24,14 @@ import {
     BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 export type NoteSaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -26,6 +39,8 @@ interface NoteEditorHeaderProps {
     noteTitle: string;
     locked: boolean;
     vaultConfigured: boolean;
+    showSecretAction?: boolean | undefined;
+    hasSecretBlocks?: boolean | undefined;
     projectId: string;
     projectLabel?: string | undefined;
     saveState: NoteSaveState;
@@ -37,6 +52,10 @@ interface NoteEditorHeaderProps {
     onProjectChoice: (choice: { id: string; label: string } | null) => void;
     onOpenInspector: () => void;
     onConvertToTask?: (() => void) | undefined;
+    onImportMarkdown: (event: ChangeEvent<HTMLInputElement>) => void;
+    onExportMarkdown: () => void;
+    onExportUnlockedMarkdown?: (() => void) | undefined;
+    onInsertSecretBlock?: (() => void) | undefined;
     onLockSelected: () => void;
     onRemoveLock?: (() => void) | undefined;
     onDeleteSelected: () => void;
@@ -46,6 +65,8 @@ export function NoteEditorHeader({
     noteTitle,
     locked,
     vaultConfigured,
+    showSecretAction = false,
+    hasSecretBlocks = false,
     projectId,
     projectLabel,
     saveState,
@@ -57,10 +78,17 @@ export function NoteEditorHeader({
     onProjectChoice,
     onOpenInspector,
     onConvertToTask,
+    onImportMarkdown,
+    onExportMarkdown,
+    onExportUnlockedMarkdown,
+    onInsertSecretBlock,
     onLockSelected,
     onRemoveLock,
     onDeleteSelected,
 }: NoteEditorHeaderProps) {
+    const markdownInputRef = useRef<HTMLInputElement | null>(null);
+    const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
     return (
         <div className="notes-editor-header flex h-11 shrink-0 items-center justify-between gap-2 px-4 sm:px-5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -107,44 +135,6 @@ export function NoteEditorHeader({
                     selectedLabel={projectLabel}
                     className="h-7.5 w-36 text-xs sm:w-48"
                 />
-                {!locked && onTogglePin && (
-                    <Button
-                        type="button"
-                        size="icon"
-                        variant={isPinned ? 'secondary' : 'ghost'}
-                        className="size-7.5 text-muted-foreground hover:text-foreground"
-                        title={isPinned ? 'Unpin note' : 'Pin note'}
-                        aria-label={isPinned ? 'Unpin note' : 'Pin note'}
-                        onClick={onTogglePin}
-                    >
-                        <Pin className="size-3.5" />
-                    </Button>
-                )}
-                {!locked && onOpenVersions && (
-                    <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="size-7.5 text-muted-foreground hover:text-foreground"
-                        title="Version history"
-                        aria-label="Version history"
-                        onClick={onOpenVersions}
-                    >
-                        <History className="size-3.5" />
-                    </Button>
-                )}
-                {!locked && onConvertToTask && (
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-7.5 gap-1.5 px-2.5 text-xs"
-                        onClick={onConvertToTask}
-                    >
-                        <ListPlus className="size-3.5" />
-                        <span className="hidden xl:inline">To task</span>
-                    </Button>
-                )}
                 <Button
                     type="button"
                     size="sm"
@@ -160,50 +150,136 @@ export function NoteEditorHeader({
                         </span>
                     )}
                 </Button>
-                {locked ? (
-                    <>
-                        <Button size="sm" variant="outline" className="h-8" onClick={onLockSelected}>
-                            <LockKeyhole className="size-3.5" />
-                            Lock
-                        </Button>
-                        {onRemoveLock && (
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 text-muted-foreground hover:text-foreground"
-                                title="Remove vault lock from note"
-                                onClick={onRemoveLock}
-                            >
-                                <LockOpen className="size-3.5" />
-                                Remove lock
-                            </Button>
-                        )}
-                    </>
-                ) : (
-                    <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-8 text-muted-foreground hover:text-danger"
-                        title="Move note to trash"
-                        aria-label="Delete note"
-                        onClick={onDeleteSelected}
-                    >
-                        <Trash2 className="size-3.5" />
-                    </Button>
-                )}
-                {!locked && vaultConfigured && (
-                    <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-8"
-                        title="Lock note in vault"
-                        aria-label="Lock note"
-                        onClick={onLockSelected}
-                    >
+                {locked && (
+                    <Button size="sm" variant="outline" className="h-7.5 text-xs" onClick={onLockSelected}>
                         <LockKeyhole className="size-3.5" />
+                        Lock
                     </Button>
                 )}
+                <input
+                    ref={markdownInputRef}
+                    type="file"
+                    accept=".md,.markdown,text/markdown"
+                    className="hidden"
+                    onChange={onImportMarkdown}
+                />
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-7.5 text-muted-foreground hover:text-foreground"
+                            title="Note actions"
+                            aria-label="Note actions"
+                        >
+                            <MoreHorizontal className="size-4" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" sideOffset={6} className="w-52">
+                        {!locked && onTogglePin && (
+                            <DropdownMenuItem onClick={onTogglePin}>
+                                <Pin className="mr-2 size-3.5" />
+                                {isPinned ? 'Unpin note' : 'Pin note'}
+                            </DropdownMenuItem>
+                        )}
+                        {!locked && onOpenVersions && (
+                            <DropdownMenuItem onClick={onOpenVersions}>
+                                <History className="mr-2 size-3.5" />
+                                Version history
+                            </DropdownMenuItem>
+                        )}
+                        {!locked && onConvertToTask && (
+                            <DropdownMenuItem onClick={onConvertToTask}>
+                                <ListPlus className="mr-2 size-3.5" />
+                                To task
+                            </DropdownMenuItem>
+                        )}
+                        {!locked && showSecretAction && onInsertSecretBlock && (
+                            <DropdownMenuItem onClick={onInsertSecretBlock}>
+                                <LockKeyhole className="mr-2 size-3.5" />
+                                Insert secret block
+                            </DropdownMenuItem>
+                        )}
+                        {!locked && <DropdownMenuSeparator />}
+                        <DropdownMenuItem onClick={() => markdownInputRef.current?.click()}>
+                            <FileUp className="mr-2 size-3.5" />
+                            Import MD
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={onExportMarkdown}>
+                            <Download className="mr-2 size-3.5" />
+                            Export MD
+                        </DropdownMenuItem>
+                        {!locked && showSecretAction && hasSecretBlocks && onExportUnlockedMarkdown && (
+                            <DropdownMenuItem onClick={onExportUnlockedMarkdown}>
+                                <Download className="mr-2 size-3.5" />
+                                Export unlocked
+                            </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
+                            <HelpCircle className="mr-2 size-3.5" />
+                            Inline @ shortcuts
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        {locked ? (
+                            onRemoveLock && (
+                                <DropdownMenuItem onClick={onRemoveLock}>
+                                    <LockOpen className="mr-2 size-3.5" />
+                                    Remove lock
+                                </DropdownMenuItem>
+                            )
+                        ) : (
+                            <>
+                                {vaultConfigured && (
+                                    <DropdownMenuItem onClick={onLockSelected}>
+                                        <LockKeyhole className="mr-2 size-3.5" />
+                                        Lock note
+                                    </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem
+                                    className="text-danger focus:bg-danger/10 focus:text-danger"
+                                    onClick={onDeleteSelected}
+                                >
+                                    <Trash2 className="mr-2 size-3.5" />
+                                    Delete note
+                                </DropdownMenuItem>
+                            </>
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </div>
+            <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+                <DialogContent className="max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle className="text-sm">Inline @ shortcuts</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-2.5 text-xs text-muted-foreground">
+                        <p>
+                            Type <code className="rounded bg-surface-subtle px-1 py-0.5">@</code> anywhere for
+                            project contacts, dates, or reminders:
+                        </p>
+                        <div className="space-y-1.5">
+                            <div>
+                                <code className="text-foreground">@t</code> Today ·{' '}
+                                <code className="text-foreground">@tom</code> Tomorrow ·{' '}
+                                <code className="text-foreground">@f</code> Friday
+                            </div>
+                            <div>
+                                <code className="text-foreground">@May 15 3pm</code> ·{' '}
+                                <code className="text-foreground">@in 3d</code> ·{' '}
+                                <code className="text-foreground">@nw</code>
+                            </div>
+                            <div>
+                                <code className="text-foreground">@r tomorrow 9am</code> sets a reminder
+                            </div>
+                        </div>
+                        <div className="border-t border-border/60 pt-2">
+                            Hover any table edge to add or resize rows and columns; use row/column handles or
+                            press <code className="text-foreground">Tab</code> to move cells.
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

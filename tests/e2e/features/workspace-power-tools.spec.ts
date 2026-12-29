@@ -120,12 +120,14 @@ test('supports Bulk multi-select actions and Trash restore & permanent purge lif
     // 2. Soft-delete two notes -> Restore first in Trash, permanently purge second
     await page.getByRole('button', { name: 'Notes', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(`^${trashNoteTitle}`) }).click();
-    await page.getByRole('button', { name: 'Delete note', exact: true }).click();
+    await page.getByRole('button', { name: 'Note actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete note', exact: true }).click();
     await page.getByRole('button', { name: 'Move to trash', exact: true }).click();
     await expect(page.getByRole('button', { name: new RegExp(`^${trashNoteTitle}`) })).toHaveCount(0);
 
     await page.getByRole('button', { name: new RegExp(`^${purgeNoteTitle}`) }).click();
-    await page.getByRole('button', { name: 'Delete note', exact: true }).click();
+    await page.getByRole('button', { name: 'Note actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete note', exact: true }).click();
     await page.getByRole('button', { name: 'Move to trash', exact: true }).click();
     await expect(page.getByRole('button', { name: new RegExp(`^${purgeNoteTitle}`) })).toHaveCount(0);
 

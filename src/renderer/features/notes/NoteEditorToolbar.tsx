@@ -1,45 +1,17 @@
-import { useRef, type ChangeEvent } from 'react';
 import { useEditorState, type Editor } from '@tiptap/react';
-import {
-    Bold,
-    CheckSquare,
-    Download,
-    FileUp,
-    Heading2,
-    HelpCircle,
-    Italic,
-    List,
-    ListOrdered,
-    LockKeyhole,
-    Quote,
-} from 'lucide-react';
+import { Bold, CheckSquare, Heading2, Italic, List, ListOrdered, Quote } from 'lucide-react';
 import type { SmartDateReference } from '@domain/smart-date-markdown';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { NoteTableToolbarMenu } from './NoteTableControls';
 import { SmartDateInsert } from './SmartDateInsert';
 
 interface NoteEditorToolbarProps {
     editor: Editor | null;
     onInsertDate: (reference: SmartDateReference) => void;
-    onImportMarkdown: (event: ChangeEvent<HTMLInputElement>) => void;
-    onExportMarkdown: () => void;
-    onExportUnlockedMarkdown?: (() => void) | undefined;
-    onInsertSecretBlock?: (() => void) | undefined;
-    showSecretAction?: boolean | undefined;
 }
 
-export function NoteEditorToolbar({
-    editor,
-    onInsertDate,
-    onImportMarkdown,
-    onExportMarkdown,
-    onExportUnlockedMarkdown,
-    onInsertSecretBlock,
-    showSecretAction = false,
-}: NoteEditorToolbarProps) {
-    const markdownInputRef = useRef<HTMLInputElement | null>(null);
+export function NoteEditorToolbar({ editor, onInsertDate }: NoteEditorToolbarProps) {
     const activeEditor = editor && !editor.isDestroyed ? editor : null;
     const editorFlags = useEditorState({
         editor: activeEditor,
@@ -127,99 +99,6 @@ export function NoteEditorToolbar({
                 </div>
                 <div className="flex items-center gap-1">
                     <SmartDateInsert onInsert={onInsertDate} />
-                    <Popover>
-                        <PopoverTrigger asChild>
-                            <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                className="size-8 text-muted-foreground"
-                                title="Inline @ shortcuts & tables"
-                                aria-label="Inline @ shortcuts"
-                            >
-                                <HelpCircle className="size-3.5" />
-                            </Button>
-                        </PopoverTrigger>
-                        <PopoverContent align="end" className="w-80 space-y-2.5 p-3 text-xs">
-                            <p className="font-semibold">Inline @ shortcuts</p>
-                            <p className="text-muted-foreground">
-                                Type <code className="rounded bg-surface-subtle px-1 py-0.5">@</code> anywhere
-                                for project contacts, dates, or reminders:
-                            </p>
-                            <div className="space-y-1.5 text-muted-foreground">
-                                <div>
-                                    <code className="text-foreground">@t</code> Today ·{' '}
-                                    <code className="text-foreground">@tom</code> Tomorrow ·{' '}
-                                    <code className="text-foreground">@f</code> Friday
-                                </div>
-                                <div>
-                                    <code className="text-foreground">@May 15 3pm</code> ·{' '}
-                                    <code className="text-foreground">@in 3d</code> ·{' '}
-                                    <code className="text-foreground">@nw</code>
-                                </div>
-                                <div>
-                                    <code className="text-foreground">@r tomorrow 9am</code> sets a reminder
-                                </div>
-                                <div className="border-t border-border/60 pt-1.5 text-xs">
-                                    Hover any table edge to add or resize rows and columns; use row/column
-                                    handles or press <code className="text-foreground">Tab</code> to move
-                                    cells.
-                                </div>
-                            </div>
-                        </PopoverContent>
-                    </Popover>
-                    <input
-                        ref={markdownInputRef}
-                        type="file"
-                        accept=".md,.markdown,text/markdown"
-                        className="hidden"
-                        onChange={onImportMarkdown}
-                    />
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 px-2.5 text-xs"
-                        onClick={() => markdownInputRef.current?.click()}
-                    >
-                        <FileUp className="mr-1 size-3.5" />
-                        Import MD
-                    </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 px-2.5 text-xs"
-                        onClick={onExportMarkdown}
-                    >
-                        <Download className="mr-1 size-3.5" />
-                        Export MD
-                    </Button>
-                    {showSecretAction && onInsertSecretBlock && (
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 px-2.5 text-xs"
-                            title="Insert Vault-encrypted Secret Block"
-                            onClick={onInsertSecretBlock}
-                        >
-                            <LockKeyhole className="mr-1 size-3.5" />
-                            Secret
-                        </Button>
-                    )}
-                    {showSecretAction && onExportUnlockedMarkdown && (
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
-                            title="Export Markdown with decrypted secrets"
-                            onClick={onExportUnlockedMarkdown}
-                        >
-                            Export unlocked
-                        </Button>
-                    )}
                 </div>
             </div>
         </div>
