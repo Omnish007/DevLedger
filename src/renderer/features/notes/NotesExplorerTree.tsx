@@ -107,7 +107,7 @@ export function NotesExplorerTree({
         pinnedNotes,
         lockedNotes,
         archivedNotes,
-        activeNotes,
+        projectCounts,
         projectIds,
         foldersByParent,
         notesByBucket,
@@ -116,7 +116,7 @@ export function NotesExplorerTree({
         const pinned: NoteRecord[] = [];
         const locked: NoteRecord[] = [];
         const archived: NoteRecord[] = [];
-        const active: NoteRecord[] = [];
+        const countsByProject = new Map<string, number>();
         const projSet = new Set<string>();
         const byParent = new Map<string, NoteFolderRecord[]>();
         const byBucket = new Map<string, NoteRecord[]>();
@@ -143,13 +143,14 @@ export function NotesExplorerTree({
                 archived.push(note);
                 continue;
             }
-            if (note.projectId) projSet.add(note.projectId);
+            if (note.projectId) {
+                projSet.add(note.projectId);
+                countsByProject.set(note.projectId, (countsByProject.get(note.projectId) ?? 0) + 1);
+            }
             if (note.isPinned) {
                 pinned.push(note);
-                active.push(note);
                 continue;
             }
-            active.push(note);
             const key = `${note.projectId ?? '__root__'}:${note.folderId ?? '__root__'}`;
             const list = byBucket.get(key) ?? [];
             list.push(note);
@@ -170,7 +171,7 @@ export function NotesExplorerTree({
             pinnedNotes: pinned,
             lockedNotes: locked,
             archivedNotes: archived,
-            activeNotes: active,
+            projectCounts: countsByProject,
             projectIds: sortedProjectIds,
             foldersByParent: byParent,
             notesByBucket: byBucket,
@@ -470,7 +471,7 @@ export function NotesExplorerTree({
                         const expanded = isExpanded(key);
                         const pFolders = foldersByParent.get(`${pid}:__root__`) ?? [];
                         const pNotes = notesByBucket.get(`${pid}:__root__`) ?? [];
-                        const totalInProj = activeNotes.filter((n) => n.projectId === pid).length;
+                        const totalInProj = projectCounts.get(pid) ?? 0;
                         return (
                             <div key={key} role="group">
                                 <div

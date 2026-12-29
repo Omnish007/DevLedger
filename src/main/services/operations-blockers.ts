@@ -3,7 +3,13 @@ import type Database from 'better-sqlite3';
 import { normalizePage } from '../../domain/pagination.ts';
 import type { PageResult } from '../../shared/contracts.js';
 import { getBlocker } from './operations-mappers.ts';
-import { type TaskBlockerRecord, addOperationActivity, mapBlocker, now } from './operations-shared.ts';
+import {
+    type TaskBlockerRecord,
+    addOperationActivity,
+    mapBlocker,
+    now,
+    runImmediateTransaction,
+} from './operations-shared.ts';
 
 export function createTaskBlocker(
     db: Database.Database,
@@ -28,11 +34,13 @@ export function createTaskBlocker(
         throw new Error('This task already has an unresolved blocker. Resolve it before adding another.');
     const id = randomUUID();
     const createdAt = now();
-    db.prepare(
-        'INSERT INTO task_blockers (id, task_id, reason, waiting_contact_id, follow_up_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(id, taskId, reason.trim(), waitingContactId, followUpAt, createdAt);
-    db.prepare("UPDATE tasks SET status = 'blocked', updated_at = ? WHERE id = ?").run(createdAt, taskId);
-    addOperationActivity(db, 'task', taskId, 'blocked', `Blocked: ${reason.trim().slice(0, 200)}`);
+    runImmediateTransaction(db, () => {
+        db.prepare(
+            'INSERT INTO task_blockers (id, task_id, reason, waiting_contact_id, follow_up_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        ).run(id, taskId, reason.trim(), waitingContactId, followUpAt, createdAt);
+        db.prepare("UPDATE tasks SET status = 'blocked', updated_at = ? WHERE id = ?").run(createdAt, taskId);
+        addOperationActivity(db, 'task', taskId, 'blocked', `Blocked: ${reason.trim().slice(0, 200)}`);
+    });
     return getBlocker(db, id);
 }
 
@@ -85,24 +93,26 @@ export function resolveTaskBlocker(
     resolutionNote = '',
 ): TaskBlockerRecord {
     const resolvedAt = now();
-    const result = db
-        .prepare(
-            'UPDATE task_blockers SET resolved_at = ?, resolution_note = ? WHERE id = ? AND resolved_at IS NULL',
-        )
-        .run(resolvedAt, resolutionNote.slice(0, 4000), id);
-    if (!result.changes) throw new Error('Open blocker not found.');
-    const row = db.prepare('SELECT task_id FROM task_blockers WHERE id = ?').get(id) as {
-        task_id: string;
-    };
-    db.prepare(
-        "UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ? AND status = 'blocked'",
-    ).run(resolvedAt, row.task_id);
-    addOperationActivity(
-        db,
-        'task',
-        row.task_id,
-        'blocker_resolved',
-        resolutionNote.trim() || 'Resolved blocker',
-    );
+    runImmediateTransaction(db, () => {
+        const result = db
+            .prepare(
+                'UPDATE task_blockers SET resolved_at = ?, resolution_note = ? WHERE id = ? AND resolved_at IS NULL',
+            )
+            .run(resolvedAt, resolutionNote.slice(0, 4000), id);
+        if (!result.changes) throw new Error('Open blocker not found.');
+        const row = db.prepare('SELECT task_id FROM task_blockers WHERE id = ?').get(id) as {
+            task_id: string;
+        };
+        db.prepare(
+            "UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ? AND status = 'blocked'",
+        ).run(resolvedAt, row.task_id);
+        addOperationActivity(
+            db,
+            'task',
+            row.task_id,
+            'blocker_resolved',
+            resolutionNote.trim() || 'Resolved blocker',
+        );
+    });
     return getBlocker(db, id);
 }

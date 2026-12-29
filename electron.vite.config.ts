@@ -31,24 +31,16 @@ export default defineConfig({
                 output: {
                     manualChunks(id) {
                         if (!id.includes('node_modules')) return undefined;
-                        if (
-                            id.includes('/react/') ||
-                            id.includes('/react-dom/') ||
-                            id.includes('/scheduler/')
-                        ) {
+                        if (/[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/.test(id)) {
                             return 'vendor-react';
                         }
                         if (
-                            id.includes('@tiptap') ||
-                            id.includes('prosemirror') ||
-                            id.includes('lowlight') ||
-                            id.includes('highlight.js')
+                            /[\\/]node_modules[\\/](?:@floating-ui|radix-ui|@radix-ui|cmdk)[\\/]/.test(id)
                         ) {
-                            return 'vendor-editor';
-                        }
-                        if (id.includes('radix-ui') || id.includes('@radix-ui') || id.includes('cmdk')) {
                             return 'vendor-ui';
                         }
+                        // Leave editor libraries (@tiptap, prosemirror, lowlight, highlight.js) to automatic
+                        // route splitting so they load lazily with NotesPage instead of preloading on startup.
                         return undefined;
                     },
                 },

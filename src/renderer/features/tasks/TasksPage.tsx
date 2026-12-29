@@ -39,7 +39,7 @@ import { TaskInspectorSheet } from './TaskInspectorSheet';
 import { TaskRow } from './TaskRow';
 import { createTaskSchema, editTaskSchema, type CreateTaskForm, type EditTaskForm } from './task-form-schema';
 import { orderVisibleTasks, type OrderedTaskRow } from './task-tree';
-import { useTaskTimerClock } from './useTaskTimerClock';
+import { computeTimerElapsed, useTaskTimerClock } from './useTaskTimerClock';
 
 const taskItemKey = (entry: OrderedTaskRow): string => entry.task.id;
 type TaskViewTab = 'active' | 'in_progress' | 'waiting' | 'blocked' | 'completed';
@@ -153,8 +153,7 @@ export function TasksPage({
     const pageRequest = useRef(0);
     const editSeqRef = useRef(0);
 
-    const { recoveryEndAt, setRecoveryEndAt, elapsedHours, crossedLocalDay, elapsedLabel, timerTitle } =
-        useTaskTimerClock(activeTimer, pageTasks);
+    const { recoveryEndAt, setRecoveryEndAt, timerTitle } = useTaskTimerClock(activeTimer, pageTasks);
 
     useEffect(() => {
         if (initialProjectId) {
@@ -411,15 +410,18 @@ export function TasksPage({
     }
 
     async function stopActiveTimer(taskId: string) {
-        if (
-            (elapsedHours >= 8 || crossedLocalDay) &&
-            !(await confirm({
-                title: 'Save long timer session?',
-                description: `Save full duration (${elapsedLabel})? You can edit entries later inside the task inspector.`,
-                confirmLabel: 'Stop and save',
-            }))
-        )
-            return;
+        if (activeTimer && activeTimer.taskId === taskId) {
+            const { elapsedHours, crossedLocalDay, elapsedLabel } = computeTimerElapsed(activeTimer);
+            if (
+                (elapsedHours >= 8 || crossedLocalDay) &&
+                !(await confirm({
+                    title: 'Save long timer session?',
+                    description: `Save full duration (${elapsedLabel})? You can edit entries later inside the task inspector.`,
+                    confirmLabel: 'Stop and save',
+                }))
+            )
+                return;
+        }
         await run(taskId, () => onStopTimer(taskId));
     }
 
@@ -444,9 +446,6 @@ export function TasksPage({
                 <TaskActiveTimerBanner
                     activeTimer={activeTimer}
                     timerTitle={timerTitle}
-                    elapsedLabel={elapsedLabel}
-                    elapsedHours={elapsedHours}
-                    crossedLocalDay={crossedLocalDay}
                     recoveryEndAt={recoveryEndAt}
                     onRecoveryEndAtChange={setRecoveryEndAt}
                     onInspectTask={setInspectedTaskId}

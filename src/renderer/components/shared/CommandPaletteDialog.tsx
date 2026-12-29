@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
     ArrowLeft,
     FolderKanban,
@@ -125,44 +125,56 @@ export function CommandPaletteDialog({
     useEffect(() => {
         if (!open || mode !== 'timer-pick-task') return;
         let active = true;
-        void window.devLedger.tasks
-            .listPage({ limit: 40, offset: 0, includeCompleted: false, query: query.trim() })
-            .then((page) => {
-                if (active) setTasks(page.items);
-            })
-            .catch(() => {
-                if (active) setTasks([]);
-            });
+        const timer = window.setTimeout(() => {
+            void window.devLedger.tasks
+                .listPage({ limit: 40, offset: 0, includeCompleted: false, query: query.trim() })
+                .then((page) => {
+                    if (active) setTasks(page.items);
+                })
+                .catch(() => {
+                    if (active) setTasks([]);
+                });
+        }, 150);
         return () => {
             active = false;
+            window.clearTimeout(timer);
         };
     }, [open, mode, query]);
 
     useEffect(() => {
         if (!open || mode !== 'project-new-task') return;
         let active = true;
-        void window.devLedger.projects
-            .listPage({ limit: 40, offset: 0, query: query.trim() })
-            .then((page) => {
-                if (active) setProjects(page.items);
-            })
-            .catch(() => {
-                if (active) setProjects([]);
-            });
+        const timer = window.setTimeout(() => {
+            void window.devLedger.projects
+                .listPage({ limit: 40, offset: 0, query: query.trim() })
+                .then((page) => {
+                    if (active) setProjects(page.items);
+                })
+                .catch(() => {
+                    if (active) setProjects([]);
+                });
+        }, 150);
         return () => {
             active = false;
+            window.clearTimeout(timer);
         };
     }, [open, mode, query]);
 
     const currentTheme = typeof settings['theme'] === 'string' ? settings['theme'] : 'system';
     const autoBackupEnabled = settings['backup.autoEnabled'] !== false;
 
-    const actions = buildActionableCommands({
-        activeTimer,
-        vaultStatus,
-        currentTheme,
-        autoBackupEnabled,
-    });
+    const actions = useMemo(
+        () =>
+            open
+                ? buildActionableCommands({
+                      activeTimer,
+                      vaultStatus,
+                      currentTheme,
+                      autoBackupEnabled,
+                  })
+                : [],
+        [open, activeTimer, vaultStatus, currentTheme, autoBackupEnabled],
+    );
 
     function closeAndReset() {
         onOpenChange(false);

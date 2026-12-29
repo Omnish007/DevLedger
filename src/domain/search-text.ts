@@ -142,17 +142,37 @@ export function extractNoteSection(
     };
 }
 
+const tzOffsetFormatters = new Map<string, Intl.DateTimeFormat>();
+const tzDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getOrCreateFormatter(
+    cache: Map<string, Intl.DateTimeFormat>,
+    key: string,
+    factory: () => Intl.DateTimeFormat,
+): Intl.DateTimeFormat {
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const created = factory();
+    if (cache.size < 64) cache.set(key, created);
+    return created;
+}
+
 function getTimeZoneOffsetMs(utcMs: number, timeZone: string): number {
-    const formatter = new Intl.DateTimeFormat('en-US', {
+    const formatter = getOrCreateFormatter(
+        tzOffsetFormatters,
         timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-    });
+        () =>
+            new Intl.DateTimeFormat('en-US', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false,
+            }),
+    );
     const parts = Object.fromEntries(formatter.formatToParts(new Date(utcMs)).map((p) => [p.type, p.value]));
     const asUtc = Date.UTC(
         Number(parts['year']),
@@ -180,16 +200,18 @@ export function localDayBoundsUtc(dateStr: string, timeZone?: string): { startIs
 }
 
 function formatDateInTimeZone(date: Date, timeZone: string): string {
-    const parts = Object.fromEntries(
-        new Intl.DateTimeFormat('en-CA', {
-            timeZone,
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-        })
-            .formatToParts(date)
-            .map((p) => [p.type, p.value]),
+    const formatter = getOrCreateFormatter(
+        tzDateFormatters,
+        timeZone,
+        () =>
+            new Intl.DateTimeFormat('en-CA', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+            }),
     );
+    const parts = Object.fromEntries(formatter.formatToParts(date).map((p) => [p.type, p.value]));
     return `${parts['year']}-${parts['month']}-${parts['day']}`;
 }
 

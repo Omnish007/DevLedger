@@ -53,22 +53,23 @@ export function buildProjectKnowledgeGraph(
         if (!edgeMap.has(sig)) edgeMap.set(sig, edge);
     };
 
+    const rowLimit = Math.max(1, bound - 1);
     const noteRows = db
         .prepare(
             `SELECT id, CASE WHEN locked = 1 THEN 'Locked note' ELSE title END AS title,
              locked, updated_at FROM notes
              WHERE project_id = ? AND deleted_at IS NULL
-             ORDER BY updated_at DESC, id DESC`,
+             ORDER BY updated_at DESC, id DESC LIMIT ?`,
         )
-        .all(projectId) as Array<{ id: string; title: string; locked: number; updated_at: string }>;
+        .all(projectId, rowLimit) as Array<{ id: string; title: string; locked: number; updated_at: string }>;
 
     const taskRows = db
         .prepare(
             `SELECT id, parent_id, title, status, priority, updated_at FROM tasks
              WHERE project_id = ? AND deleted_at IS NULL
-             ORDER BY updated_at DESC, id DESC`,
+             ORDER BY updated_at DESC, id DESC LIMIT ?`,
         )
-        .all(projectId) as Array<{
+        .all(projectId, rowLimit) as Array<{
         id: string;
         parent_id: string | null;
         title: string;
@@ -81,9 +82,9 @@ export function buildProjectKnowledgeGraph(
         .prepare(
             `SELECT id, title, extension, status, updated_at FROM documents
              WHERE project_id = ? AND deleted_at IS NULL
-             ORDER BY updated_at DESC, id DESC`,
+             ORDER BY updated_at DESC, id DESC LIMIT ?`,
         )
-        .all(projectId) as Array<{
+        .all(projectId, rowLimit) as Array<{
         id: string;
         title: string;
         extension: string;
@@ -97,9 +98,9 @@ export function buildProjectKnowledgeGraph(
              FROM contacts c
              JOIN project_contacts pc ON pc.contact_id = c.id
              WHERE pc.project_id = ? AND c.deleted_at IS NULL
-             ORDER BY c.updated_at DESC, c.id DESC`,
+             ORDER BY c.updated_at DESC, c.id DESC LIMIT ?`,
         )
-        .all(projectId) as Array<{
+        .all(projectId, rowLimit) as Array<{
         id: string;
         name: string;
         role: string;
@@ -183,9 +184,28 @@ export function buildProjectKnowledgeGraph(
         });
     }
 
-    candidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.node.key.localeCompare(b.node.key));
+    candidates.sort((a, b) =>
+        a.updatedAt === b.updatedAt
+            ? a.node.key < b.node.key
+                ? -1
+                : a.node.key > b.node.key
+                  ? 1
+                  : 0
+            : a.updatedAt > b.updatedAt
+              ? -1
+              : 1,
+    );
 
-    const totalAvailableNodes = 1 + candidates.length;
+    const counts = db
+        .prepare(
+            `SELECT
+                (SELECT count(*) FROM notes WHERE project_id = ? AND deleted_at IS NULL) +
+                (SELECT count(*) FROM tasks WHERE project_id = ? AND deleted_at IS NULL) +
+                (SELECT count(*) FROM documents WHERE project_id = ? AND deleted_at IS NULL) +
+                (SELECT count(*) FROM contacts c JOIN project_contacts pc ON pc.contact_id = c.id WHERE pc.project_id = ? AND c.deleted_at IS NULL) AS total`,
+        )
+        .get(projectId, projectId, projectId, projectId) as { total: number };
+    const totalAvailableNodes = 1 + Number(counts.total);
     const truncated = totalAvailableNodes > bound;
     const acceptedCandidates = candidates.slice(0, Math.max(0, bound - 1));
 

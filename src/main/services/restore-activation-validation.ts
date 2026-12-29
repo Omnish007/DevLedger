@@ -83,10 +83,10 @@ export async function validateRestoreDatabase(path: string): Promise<void> {
     const { default: DatabaseConstructor } = await import('better-sqlite3');
     const database = new DatabaseConstructor(path, { readonly: true, fileMustExist: true });
     try {
-        const quick = database.pragma('quick_check', { simple: true });
+        // integrity_check is a strict superset of quick_check.
         const integrity = database.pragma('integrity_check', { simple: true });
         const foreignKeys = database.pragma('foreign_key_check') as unknown[];
-        if (quick !== 'ok' || integrity !== 'ok' || foreignKeys.length)
+        if (integrity !== 'ok' || foreignKeys.length)
             throw new Error('The staged restore database failed SQLite integrity validation.');
     } finally {
         database.close();

@@ -103,6 +103,24 @@ export function enqueueBackgroundJob(
     return row as BackgroundJobRow;
 }
 
+export function hasQueuedBackgroundJob(
+    db: SqliteDatabaseLike,
+    supportedKinds: readonly string[],
+    at = timestamp(),
+): boolean {
+    if (!supportedKinds.length) return false;
+    const placeholders = supportedKinds.map(() => '?').join(',');
+    const row = db
+        .prepare(
+            `SELECT 1 FROM background_jobs
+      WHERE status = 'queued' AND attempts < max_attempts AND available_at <= ?
+        AND kind IN (${placeholders})
+      LIMIT 1`,
+        )
+        .get(at, ...supportedKinds);
+    return Boolean(row);
+}
+
 export function claimNextBackgroundJob(
     db: SqliteDatabaseLike,
     workerId: string,

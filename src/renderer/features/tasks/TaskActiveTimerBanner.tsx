@@ -1,16 +1,15 @@
+import { useEffect, useState } from 'react';
 import { Square } from 'lucide-react';
 import type { ActiveTimerRecord } from '@shared/contracts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn, toDateTimeLocalInput } from '@/lib/utils';
+import { computeTimerElapsed } from './useTaskTimerClock';
 
 interface TaskActiveTimerBannerProps {
     activeTimer: ActiveTimerRecord;
     timerTitle: string;
-    elapsedLabel: string;
-    elapsedHours: number;
-    crossedLocalDay: boolean;
     recoveryEndAt: string;
     onRecoveryEndAtChange: (next: string) => void;
     onInspectTask: (taskId: string) => void;
@@ -21,15 +20,21 @@ interface TaskActiveTimerBannerProps {
 export function TaskActiveTimerBanner({
     activeTimer,
     timerTitle,
-    elapsedLabel,
-    elapsedHours,
-    crossedLocalDay,
     recoveryEndAt,
     onRecoveryEndAtChange,
     onInspectTask,
     onStopTimer,
     onRecoverTimer,
 }: TaskActiveTimerBannerProps) {
+    // Isolate the 1-second tick inside the banner so TasksPage and all task rows stay idle.
+    const [clockNow, setClockNow] = useState(() => Date.now());
+    useEffect(() => {
+        if (activeTimer.recoveryRequired) return;
+        const id = window.setInterval(() => setClockNow(Date.now()), 1000);
+        return () => window.clearInterval(id);
+    }, [activeTimer.taskId, activeTimer.startedAt, activeTimer.recoveryRequired]);
+
+    const { elapsedLabel, elapsedHours, crossedLocalDay } = computeTimerElapsed(activeTimer, clockNow);
     const needsWarning = activeTimer.recoveryRequired || elapsedHours >= 8 || crossedLocalDay;
     return (
         <>

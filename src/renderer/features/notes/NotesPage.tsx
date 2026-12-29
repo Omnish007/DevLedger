@@ -47,6 +47,7 @@ import { SecretBlockVaultContext } from './secret-block-context';
 import { noteContainsSecretBlock } from './secret-block-extension';
 import { insertSmartDateIntoEditor, syncSmartNoteReminder } from './smart-date-ui-helpers';
 import type { TaskItemChecklistConversionRequest } from './TaskItemNodeView';
+import { useNoteAutosave } from './useNoteAutosave';
 import { useNoteSecretBlocks } from './useNoteSecretBlocks';
 
 interface Props {
@@ -187,7 +188,10 @@ export function NotesPage({
     }, [loadNotesPage]);
 
     const { projectNames: resolvedProjectNames } = useProjectNames(pageNotes.map((n) => n.projectId));
-    const projectNames = { ...resolvedProjectNames, ...pickedProjectNames };
+    const projectNames = useMemo(
+        () => ({ ...resolvedProjectNames, ...pickedProjectNames }),
+        [resolvedProjectNames, pickedProjectNames],
+    );
 
     const currentSelectedId = selected?.id ?? null;
     const currentSelectedLocked = Boolean(selected?.locked);
@@ -285,6 +289,22 @@ export function NotesPage({
     );
 
     const editorRef = useRef<Editor | null>(null);
+    const contentRef = useRef('');
+    const saveStateRef = useRef<NoteSaveState>(saveState);
+    saveStateRef.current = saveState;
+    const persistSelectedRef = useRef<() => Promise<void>>(async () => undefined);
+    const { cancelTimers, scheduleAutosave, handleEditorUpdate, markDirtyNow } = useNoteAutosave({
+        selectedIdRef,
+        editorRef,
+        contentRef,
+        isDirtyRef: isDirty,
+        revisionRef: revision,
+        saveStateRef,
+        persistSelectedRef,
+        setContent,
+        setSaveState,
+        setError,
+    });
     const editor = useEditor({
         extensions: editorExtensions,
         content: '',
@@ -295,21 +315,16 @@ export function NotesPage({
                 class: 'min-h-[420px] max-w-none px-0 py-2 text-[14px] leading-[1.75] outline-none focus:outline-none prose-editor',
             },
         },
-        onCreate: ({ editor: c }) => {
-            editorRef.current = c;
-        },
-        onUpdate: ({ editor: c }) => {
-            isDirty.current = true;
-            setContent(c.getHTML());
-            setSaveState('idle');
-        },
+        onCreate: ({ editor: c }) => { editorRef.current = c; },
+        onUpdate: ({ editor: c }) => handleEditorUpdate(c),
     });
     editorRef.current = editor;
 
-    const persistSelectedRef = useRef<() => Promise<void>>(async () => undefined);
     persistSelectedRef.current = async () => {
         if (!selectedId) return;
-        const input = { title, content, projectId: projectId || null };
+        const latestHtml = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current.getHTML() : contentRef.current;
+        contentRef.current = latestHtml;
+        const input = { title, content: latestHtml, projectId: projectId || null };
         if (selected?.locked) {
             const u = await onSaveLocked(selectedId, input);
             setUnlockedNote(u);
@@ -323,6 +338,7 @@ export function NotesPage({
     };
 
     const flushBeforeNavigation = useCallback(async (): Promise<boolean> => {
+        cancelTimers();
         if (!selectedIdRef.current || !isDirty.current) return true;
         setSaveState('saving');
         try {
@@ -336,7 +352,7 @@ export function NotesPage({
             setError(friendlyError(caught, 'Save failed.'));
             return false;
         }
-    }, []);
+    }, [cancelTimers]);
 
     const unlockSelected = useCallback(
         async (id: string, requestId?: number) => {
@@ -346,6 +362,7 @@ export function NotesPage({
                 if (!isMountedRef.current || activeRequestId !== selectRequestRef.current) return;
                 setUnlockedNote(n);
                 setTitle(n.title);
+                contentRef.current = n.content;
                 setContent(n.content);
                 setProjectId(n.projectId ?? '');
                 if (editor && !editor.isDestroyed) {
@@ -443,6 +460,7 @@ export function NotesPage({
         if (activeNote) {
             if (activeNote.locked && !activeUnlocked) {
                 setTitle('');
+                contentRef.current = '';
                 setContent('');
                 setProjectId(activeNote.projectId ?? '');
                 setSaveState('idle');
@@ -452,6 +470,7 @@ export function NotesPage({
                 return;
             }
             setTitle(activeNote.title);
+            contentRef.current = activeNote.content;
             setContent(activeNote.content);
             setProjectId(activeNote.projectId ?? '');
             setSaveState('idle');
@@ -481,25 +500,8 @@ export function NotesPage({
 
     useEffect(() => {
         if (!selectedId || !isDirty.current) return;
-        const currentRevision = ++revision.current;
-        const timer = window.setTimeout(async () => {
-            setSaveState('saving');
-            try {
-                await persistSelectedRef.current();
-                if (revision.current === currentRevision) {
-                    setSaveState('saved');
-                    setError('');
-                    isDirty.current = false;
-                }
-            } catch (caught) {
-                if (revision.current === currentRevision) {
-                    setSaveState('error');
-                    setError(friendlyError(caught, 'Save failed.'));
-                }
-            }
-        }, 700);
-        return () => window.clearTimeout(timer);
-    }, [selectedId, title, content, projectId]);
+        scheduleAutosave();
+    }, [selectedId, title, projectId, scheduleAutosave]);
 
     useEffect(() => {
         onRegisterFlush(() => flushBeforeNavigation());
@@ -518,9 +520,11 @@ export function NotesPage({
                     destructive: true,
                 }),
             (html) => {
+                contentRef.current = html;
                 setContent(html);
                 isDirty.current = true;
                 setSaveState('idle');
+                scheduleAutosave();
             },
             setError,
         );
@@ -541,18 +545,17 @@ export function NotesPage({
         setError('');
     }
 
+    const handleOpenSettingsVault = useCallback(() => onNavigateTargetRef.current({ view: 'settings' }), []);
+
     const secretBlocks = useNoteSecretBlocks({
         editor,
         selectedId,
         title,
         vaultStatus,
         confirm,
-        onDirty: () => {
-            isDirty.current = true;
-            setSaveState('idle');
-        },
+        onDirty: markDirtyNow,
         onError: setError,
-        onOpenSettingsVault: () => onNavigateTarget({ view: 'settings' }),
+        onOpenSettingsVault: handleOpenSettingsVault,
     });
     openSecretCreateRef.current = secretBlocks.openCreate;
 
@@ -831,7 +834,7 @@ export function NotesPage({
                                             <NoteBacklinksPanel
                                                 noteId={selectedId}
                                                 locked={selected.locked && !unlockedNote}
-                                                refreshToken={`${selected.updatedAt}:${connectionCount}`}
+                                                refreshToken={String(connectionCount)}
                                                 onNavigate={onNavigateTarget}
                                                 onOpenInspector={() => setInspectorOpen(true)}
                                             />
@@ -855,7 +858,7 @@ export function NotesPage({
                                     secretDialogProps={secretBlocks.dialogProps}
                                     onInspectorOpenChange={setInspectorOpen}
                                     onVersionsOpenChange={setVersionsOpen}
-                                    onVersionRestored={(r) => { setTitle(r.title); setContent(r.content); isDirty.current = false; editor?.commands.setContent(r.content, { emitUpdate: false }); applyNote(r); setSaveState('saved'); }}
+                                    onVersionRestored={(r) => { setTitle(r.title); contentRef.current = r.content; setContent(r.content); isDirty.current = false; editor?.commands.setContent(r.content, { emitUpdate: false }); applyNote(r); setSaveState('saved'); }}
                                     onNavigateTarget={onNavigateTarget}
                                     onCreateTaskFromNote={() => void createLinkedTaskFromNote()}
                                     onCloseContact={() => setContactPreview(null)}

@@ -72,6 +72,67 @@ export function listTrashPage(
     }>;
     const projectsById = new Map(projectRows.map((p) => [p.id, p]));
 
+    const idsByType: Record<'note' | 'task' | 'document' | 'contact', string[]> = {
+        note: [],
+        task: [],
+        document: [],
+        contact: [],
+    };
+    for (const row of rows) {
+        if (
+            row.entity_type === 'note' ||
+            row.entity_type === 'task' ||
+            row.entity_type === 'document' ||
+            row.entity_type === 'contact'
+        ) {
+            idsByType[row.entity_type].push(row.entity_id);
+        }
+    }
+    const fetchByIds = <T extends { id: string }>(sqlPrefix: string, ids: string[]): Map<string, T> => {
+        const map = new Map<string, T>();
+        const CHUNK = 500;
+        for (let i = 0; i < ids.length; i += CHUNK) {
+            const slice = ids.slice(i, i + CHUNK);
+            const placeholders = slice.map(() => '?').join(',');
+            const recs = db.prepare(`${sqlPrefix} WHERE id IN (${placeholders})`).all(...slice) as T[];
+            for (const rec of recs) map.set(rec.id, rec);
+        }
+        return map;
+    };
+    const notesById = fetchByIds<{
+        id: string;
+        project_id: string | null;
+        title: string;
+        locked: number;
+        deleted_at: string | null;
+    }>('SELECT id, project_id, title, locked, deleted_at FROM notes', idsByType.note);
+    const tasksById = fetchByIds<{
+        id: string;
+        project_id: string | null;
+        title: string;
+        status: string;
+        priority: string;
+        deleted_at: string | null;
+    }>('SELECT id, project_id, title, status, priority, deleted_at FROM tasks', idsByType.task);
+    const docsById = fetchByIds<{
+        id: string;
+        project_id: string | null;
+        title: string;
+        original_name: string;
+        is_encrypted: number;
+        deleted_at: string | null;
+    }>(
+        'SELECT id, project_id, title, original_name, is_encrypted, deleted_at FROM documents',
+        idsByType.document,
+    );
+    const contactsById = fetchByIds<{
+        id: string;
+        name: string;
+        company: string;
+        role: string;
+        deleted_at: string | null;
+    }>('SELECT id, name, company, role, deleted_at FROM contacts', idsByType.contact);
+
     const queryLower = page.query.trim().toLocaleLowerCase();
     const enriched: TrashItemRecord[] = [];
 
@@ -99,17 +160,7 @@ export function listTrashPage(
                 break;
             }
             case 'note': {
-                const rec = db
-                    .prepare('SELECT id, project_id, title, locked, deleted_at FROM notes WHERE id = ?')
-                    .get(row.entity_id) as
-                    | {
-                          id: string;
-                          project_id: string | null;
-                          title: string;
-                          locked: number;
-                          deleted_at: string | null;
-                      }
-                    | undefined;
+                const rec = notesById.get(row.entity_id);
                 if (!rec || !rec.deleted_at) continue;
                 exists = true;
                 locked = Boolean(rec.locked);
@@ -123,20 +174,7 @@ export function listTrashPage(
                 break;
             }
             case 'task': {
-                const rec = db
-                    .prepare(
-                        'SELECT id, project_id, title, status, priority, deleted_at FROM tasks WHERE id = ?',
-                    )
-                    .get(row.entity_id) as
-                    | {
-                          id: string;
-                          project_id: string | null;
-                          title: string;
-                          status: string;
-                          priority: string;
-                          deleted_at: string | null;
-                      }
-                    | undefined;
+                const rec = tasksById.get(row.entity_id);
                 if (!rec || !rec.deleted_at) continue;
                 exists = true;
                 title = rec.title;
@@ -149,20 +187,7 @@ export function listTrashPage(
                 break;
             }
             case 'document': {
-                const rec = db
-                    .prepare(
-                        'SELECT id, project_id, title, original_name, is_encrypted, deleted_at FROM documents WHERE id = ?',
-                    )
-                    .get(row.entity_id) as
-                    | {
-                          id: string;
-                          project_id: string | null;
-                          title: string;
-                          original_name: string;
-                          is_encrypted: number;
-                          deleted_at: string | null;
-                      }
-                    | undefined;
+                const rec = docsById.get(row.entity_id);
                 if (!rec || !rec.deleted_at) continue;
                 exists = true;
                 title = rec.title;
@@ -175,17 +200,7 @@ export function listTrashPage(
                 break;
             }
             case 'contact': {
-                const rec = db
-                    .prepare('SELECT id, name, company, role, deleted_at FROM contacts WHERE id = ?')
-                    .get(row.entity_id) as
-                    | {
-                          id: string;
-                          name: string;
-                          company: string;
-                          role: string;
-                          deleted_at: string | null;
-                      }
-                    | undefined;
+                const rec = contactsById.get(row.entity_id);
                 if (!rec || !rec.deleted_at) continue;
                 exists = true;
                 title = rec.name;

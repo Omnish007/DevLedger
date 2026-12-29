@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BellRing, CalendarDays, Trash2 } from 'lucide-react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { NodeViewWrapper } from '@tiptap/react';
@@ -66,7 +66,7 @@ export function SmartDateChipView({
     const syncVersionRef = useRef(0);
     const pendingSyncCountRef = useRef(0);
     const rollbackSnapshotRef = useRef<{ attrs: SmartDateReference; offset: RemindOffset } | null>(null);
-    const presets = getSmartDatePresets().slice(0, 4);
+    const presets = useMemo(() => (open ? getSmartDatePresets().slice(0, 4) : []), [open]);
 
     useEffect(() => {
         if (!consumePendingDatePicker(date, time, isReminder)) return;

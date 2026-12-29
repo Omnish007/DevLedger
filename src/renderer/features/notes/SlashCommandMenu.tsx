@@ -85,9 +85,10 @@ export function SlashCommandMenu({ state }: { state: SlashMenuControllerState })
             .finally(() => {
                 if (active) setLoadingTemplates(false);
             });
-        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+        const focusTimerId = window.setTimeout(() => searchInputRef.current?.focus(), 0);
         return () => {
             active = false;
+            window.clearTimeout(focusTimerId);
         };
     }, [state.mode, reloadTick, loadTemplatesFn]);
 

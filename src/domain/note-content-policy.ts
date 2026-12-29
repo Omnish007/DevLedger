@@ -17,6 +17,8 @@ function unescapeMarkdownLinkText(text: string): string {
  */
 export function stripProtectedBlocksForProcessing(content: string, replacement = ''): string {
     if (!content) return '';
+    const lower = content.toLowerCase();
+    if (!lower.includes('secret-block') && !lower.includes('devledger-secret:')) return content;
     return content
         .replace(SECRET_BLOCK_HTML_RE, replacement ? ` ${replacement} ` : ' ')
         .replace(SECRET_BLOCK_MARKDOWN_RE, replacement ? ` ${replacement} ` : ' ');

@@ -172,13 +172,24 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
 
     const selectionState = useEditorState({
         editor,
-        selector: ({ editor: instance }) => ({
-            inTable: Boolean(instance && !instance.isDestroyed && instance.isActive('table')),
-            isMultiCell: isMultiCellSelection(instance),
-            selectedCellCount: getSelectedCellCount(instance),
-            canMerge: Boolean(instance && !instance.isDestroyed && instance.can().mergeCells()),
-            canSplit: Boolean(instance && !instance.isDestroyed && instance.can().splitCell()),
-        }),
+        selector: ({ editor: instance }) => {
+            if (!instance || instance.isDestroyed || !instance.isActive('table')) {
+                return {
+                    inTable: false,
+                    isMultiCell: false,
+                    selectedCellCount: 0,
+                    canMerge: false,
+                    canSplit: false,
+                };
+            }
+            return {
+                inTable: true,
+                isMultiCell: isMultiCellSelection(instance),
+                selectedCellCount: getSelectedCellCount(instance),
+                canMerge: Boolean(instance.can().mergeCells()),
+                canSplit: Boolean(instance.can().splitCell()),
+            };
+        },
     });
 
     const clearHideTimer = useCallback(() => {
@@ -243,7 +254,9 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
             }
         }
 
+        // Read phase: batch all layout reads before writing data-overflowing attributes to avoid forced reflows.
         const rowDividers: RowDivider[] = [];
+        const overflowTargets: Array<{ cell: HTMLTableCellElement; clip: HTMLDivElement }> = [];
         for (let r = 0; r < tableEl.rows.length; r++) {
             const tr = tableEl.rows[r]!;
             const rRect = tr.getBoundingClientRect();
@@ -256,8 +269,13 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
             for (let c = 0; c < tr.cells.length; c++) {
                 const cell = tr.cells[c]!;
                 const clip = cell.querySelector<HTMLDivElement>(':scope > .note-cell-clip');
-                if (clip) syncCellOverflowFlag(cell, clip);
+                if (clip) overflowTargets.push({ cell, clip });
             }
+        }
+        // Write phase: update overflow attributes after geometry reads complete.
+        for (let i = 0; i < overflowTargets.length; i += 1) {
+            const entry = overflowTargets[i]!;
+            syncCellOverflowFlag(entry.cell, entry.clip);
         }
 
         let colIndex = 0;
@@ -290,9 +308,10 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
     const activeTargetRef = useRef<ActiveTableTarget | null>(activeTarget);
     activeTargetRef.current = activeTarget;
 
+    const activeTableEl = activeTarget?.tableEl ?? null;
     useEffect(() => {
         measure();
-        if (!activeTarget) return;
+        if (!activeTableEl) return;
         let rafId: number | null = null;
         const scheduleMeasureFromEvent = () => {
             if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -305,11 +324,11 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
             clearPreview();
             scheduleMeasureFromEvent();
         };
-        const initialRect = activeTarget.tableEl.getBoundingClientRect();
+        const initialRect = activeTableEl.getBoundingClientRect();
         let lastWidth = Math.round(initialRect.width);
         let lastHeight = Math.round(initialRect.height);
         const observer = new ResizeObserver(() => {
-            const nextRect = activeTarget.tableEl.getBoundingClientRect();
+            const nextRect = activeTableEl.getBoundingClientRect();
             const nextWidth = Math.round(nextRect.width);
             const nextHeight = Math.round(nextRect.height);
             // Ignore ResizeObserver's initial fire right after observe() so hover preview timers stay alive.
@@ -323,9 +342,9 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         window.addEventListener('resize', onScrollOrResize);
         const scrollParent = canvasRef.current?.closest('.notes-editor-scroll');
         scrollParent?.addEventListener('scroll', onScrollOrResize, { passive: true });
-        observer.observe(activeTarget.tableEl);
-        for (let r = 0; r < activeTarget.tableEl.rows.length; r += 1) {
-            observer.observe(activeTarget.tableEl.rows[r]!);
+        observer.observe(activeTableEl);
+        for (let r = 0; r < activeTableEl.rows.length; r += 1) {
+            observer.observe(activeTableEl.rows[r]!);
         }
         return () => {
             if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -333,13 +352,14 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
             scrollParent?.removeEventListener('scroll', onScrollOrResize);
             observer.disconnect();
         };
-    }, [activeTarget, canvasRef, clearPreview, measure]);
+    }, [activeTableEl, canvasRef, clearPreview, measure]);
 
     useEffect(() => {
         if (!editor || editor.isDestroyed) return;
         const canvas = canvasRef.current;
         let rafId: number | null = null;
         let upRafId: number | null = null;
+        let blurRafId: number | null = null;
 
         const scheduleMeasure = () => {
             if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -354,25 +374,21 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
             if (isMultiCellSelection(editor)) {
                 const changed = syncActiveCellAttribute(canvas, null);
                 clearPreview();
-                if (changed) {
-                    measureRef.current();
-                    scheduleMeasure();
-                }
+                if (changed) scheduleMeasure();
                 return;
             }
             const selCell = findSelectionCell(editor);
             const changed = syncActiveCellAttribute(canvas, selCell);
             if (selCell && hoveredCellRef.current === selCell) clearPreview();
-            if (changed) {
-                measureRef.current();
-                scheduleMeasure();
-            }
+            if (changed) scheduleMeasure();
         };
 
         const syncFromEditor = () => {
+            const inTable = editor.isActive('table');
+            if (!inTable && !activeTargetRef.current) return;
             applyActiveCell();
             if (openMenuRef.current || isDraggingRef.current) return;
-            const selCell = findSelectionCell(editor);
+            const selCell = inTable ? findSelectionCell(editor) : null;
             const selTable = selCell?.closest('table') ?? null;
             if (selCell && selTable) {
                 setActiveTarget((prev) =>
@@ -414,7 +430,9 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         const onBlur = () => {
             endPointerSelection();
             clearPreview();
-            window.requestAnimationFrame(() => {
+            if (blurRafId !== null) window.cancelAnimationFrame(blurRafId);
+            blurRafId = window.requestAnimationFrame(() => {
+                blurRafId = null;
                 if (!editor.isDestroyed && !editor.isFocused && !openMenuRef.current) {
                     const activeEl = document.activeElement;
                     if (!activeEl || !canvas?.contains(activeEl)) {
@@ -431,18 +449,17 @@ export function useNoteTableOverlayState(editor: Editor | null, canvasRef: RefOb
         window.addEventListener('mouseup', endPointerSelection, true);
         window.addEventListener('dragend', endPointerSelection, true);
         window.addEventListener('pointercancel', endPointerSelection, true);
-        editor.on('selectionUpdate', syncFromEditor);
         editor.on('transaction', syncFromEditor);
         editor.on('focus', syncFromEditor);
         editor.on('blur', onBlur);
         return () => {
             if (rafId !== null) window.cancelAnimationFrame(rafId);
             if (upRafId !== null) window.cancelAnimationFrame(upRafId);
+            if (blurRafId !== null) window.cancelAnimationFrame(blurRafId);
             canvas?.removeEventListener('mousedown', onMouseDown, true);
             window.removeEventListener('mouseup', endPointerSelection, true);
             window.removeEventListener('dragend', endPointerSelection, true);
             window.removeEventListener('pointercancel', endPointerSelection, true);
-            editor.off('selectionUpdate', syncFromEditor);
             editor.off('transaction', syncFromEditor);
             editor.off('focus', syncFromEditor);
             editor.off('blur', onBlur);

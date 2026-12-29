@@ -89,31 +89,81 @@ function buildNoteLinkedHints(db: Database.Database, noteId: string): string[] {
     return hints;
 }
 
-function mapNoteRow(db: Database.Database, row: Record<string, unknown>, highlighted: boolean): SearchResult {
+function mapNoteRowLightweight(row: Record<string, unknown>, highlighted: boolean): SearchResult {
     const id = String(row['id']);
     const rawExcerpt = String(row['excerpt'] ?? '');
     const excerpt = stripHtmlToPlainText(rawExcerpt, { preserveMark: highlighted }).slice(0, 220);
-    const content = String(row['content'] ?? '');
     const summary = String(row['ai_summary'] ?? '');
-    const metaHash = row['meta_source_hash'] ? String(row['meta_source_hash']) : null;
-    const metaStale = (summary.length > 0 || metaHash !== null) && metaHash !== computeContentHash(content);
-    const folderId = row['folder_id'] ? String(row['folder_id']) : null;
     return {
         id,
         type: 'note',
         title: String(row['title']),
-        excerpt: excerpt || summary || stripHtmlToPlainText(content).slice(0, 180),
+        excerpt: excerpt || summary,
         projectId: row['project_id'] ? String(row['project_id']) : null,
         updatedAt: String(row['updated_at']),
         archived: Boolean(row['archived_at']),
-        folderPath: getFolderBreadcrumbPath(db, folderId),
         summary: summary || undefined,
         keyFacts: parseStringArray(row['ai_key_facts_json'], 6),
         lifecycleStatus: (row['lifecycle_status'] as NoteLifecycleStatus | undefined) ?? 'active',
         supersededById: row['superseded_by_id'] ? String(row['superseded_by_id']) : null,
-        metaStale,
-        linkedHints: buildNoteLinkedHints(db, id),
     };
+}
+
+/**
+ * Hydrates expensive note search metadata (`folderPath`, `metaStale`, `linkedHints`, and fallback
+ * excerpt) only for the final paginated result slice rather than every RRF candidate.
+ */
+export function hydrateNoteSearchResults(db: Database.Database, results: SearchResult[]): SearchResult[] {
+    const noteResults = results.filter((r) => r.type === 'note');
+    if (noteResults.length === 0) return results;
+
+    const ids = noteResults.map((r) => r.id);
+    const placeholders = ids.map(() => '?').join(',');
+    const metaRows = db
+        .prepare(
+            `SELECT id, folder_id, ai_summary, meta_source_hash,
+                    CASE WHEN ai_summary <> '' OR meta_source_hash IS NOT NULL THEN content
+                         WHEN search_body_ready = 1 THEN substr(search_body, 1, 240)
+                         ELSE substr(content, 1, 240) END AS content_or_snippet
+             FROM notes WHERE id IN (${placeholders})`,
+        )
+        .all(...ids) as Array<{
+        id: string;
+        folder_id: string | null;
+        ai_summary: string;
+        meta_source_hash: string | null;
+        content_or_snippet: string;
+    }>;
+    const metaById = new Map(metaRows.map((r) => [r.id, r]));
+    const folderPathCache = new Map<string, string | null>();
+    const getCachedFolderPath = (folderId: string | null): string | null => {
+        if (!folderId) return null;
+        if (folderPathCache.has(folderId)) return folderPathCache.get(folderId) ?? null;
+        const resolved = getFolderBreadcrumbPath(db, folderId);
+        folderPathCache.set(folderId, resolved);
+        return resolved;
+    };
+
+    return results.map((item) => {
+        if (item.type !== 'note') return item;
+        const meta = metaById.get(item.id);
+        if (!meta) return item;
+        const summary = meta.ai_summary || '';
+        const metaHash = meta.meta_source_hash;
+        const needsHash = summary.length > 0 || metaHash !== null;
+        const metaStale = needsHash && metaHash !== computeContentHash(meta.content_or_snippet || '');
+        const excerpt =
+            item.excerpt ||
+            summary ||
+            stripHtmlToPlainText(meta.content_or_snippet || '').slice(0, 180);
+        return {
+            ...item,
+            excerpt,
+            folderPath: getCachedFolderPath(meta.folder_id),
+            metaStale,
+            linkedHints: buildNoteLinkedHints(db, item.id),
+        };
+    });
 }
 
 export function searchNotesRanked(context: SearchEntityContext): {
@@ -131,19 +181,20 @@ export function searchNotesRanked(context: SearchEntityContext): {
         AND (? IS NULL OR n.updated_at >= ?) AND (? IS NULL OR n.updated_at < ?)`;
     params.push(tagName, tagName, after, after, before, before);
 
-    const cols = `n.id, n.project_id, n.folder_id, n.title, n.content, n.updated_at, n.archived_at,
-        n.ai_summary, n.ai_key_facts_json, n.lifecycle_status, n.superseded_by_id, n.meta_source_hash`;
+    const cols = `n.id, n.project_id, n.folder_id, n.title, n.updated_at, n.archived_at,
+        n.ai_summary, n.ai_key_facts_json, n.lifecycle_status, n.superseded_by_id`;
 
     if (!hasText) {
         const rows = db
             .prepare(
-                `SELECT ${cols}, substr(n.search_body, 1, 240) AS excerpt
+                `SELECT ${cols},
+                    CASE WHEN n.search_body_ready = 1 THEN substr(n.search_body, 1, 240) ELSE substr(n.content, 1, 240) END AS excerpt
                  FROM notes n WHERE ${baseFilter}
                  ORDER BY n.is_pinned DESC, n.updated_at DESC LIMIT ?`,
             )
             .all(...params, limit) as SearchRow;
         return {
-            lists: [rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRow(db, r, false) }))],
+            lists: [rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRowLightweight(r, false) }))],
             weights: [1],
         };
     }
@@ -159,7 +210,7 @@ export function searchNotesRanked(context: SearchEntityContext): {
     const lists: Array<Array<RankedIdItem<SearchResult>>> = [];
     const weights: number[] = [];
     const toRanked = (rows: SearchRow) =>
-        rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRow(db, r, true) }));
+        rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRowLightweight(r, true) }));
 
     if (plan.phraseFts) {
         const phraseRows = runSafeFts(
@@ -227,7 +278,10 @@ export function searchNotesRanked(context: SearchEntityContext): {
                 .all(...params, context.escapedRaw, context.escapedRaw, limit) as SearchRow;
             if (likeRows.length) {
                 lists.push(
-                    likeRows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRow(db, r, false) })),
+                    likeRows.map((r) => ({
+                        key: `note:${String(r['id'])}`,
+                        item: mapNoteRowLightweight(r, false),
+                    })),
                 );
                 weights.push(0.5);
             }

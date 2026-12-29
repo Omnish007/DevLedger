@@ -21,6 +21,7 @@ export function openDatabase(databasePath: string): Database.Database {
         db.pragma('synchronous = FULL');
         db.pragma('secure_delete = ON');
         db.pragma('temp_store = MEMORY');
+        db.pragma('cache_size = -16384');
 
         try {
             db.exec('CREATE VIRTUAL TABLE temp.fts5_probe USING fts5(value)');

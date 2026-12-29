@@ -59,6 +59,7 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     const mcp = new McpGatewayService(dependencies.db, workspace, operations, (topics) => {
         dependencies.onWorkspaceMutated?.(topics);
     });
+    void mcp.restoreHttpIfEnabled();
 
     jobs.register('semantic.index', async (_payload, context) =>
         ollama.indexLocalKnowledge(context.signal, context.progress),

@@ -32,23 +32,32 @@ function installSearchRebuildTriggers(
     db: Database.Database,
     spec: SearchIndexRebuildSpec,
     installed: string[],
+    touchedTable: string,
 ): void {
     const [insertTrigger, updateTrigger, deleteTrigger] = rebuildTriggerNames(spec);
     const table = spec.sourceTable;
+    db.exec(`DROP TABLE IF EXISTS temp.${touchedTable};`);
+    db.exec(`CREATE TEMP TABLE ${touchedTable} (id TEXT PRIMARY KEY);`);
     const deleteOld = `DELETE FROM ${spec.name}_rebuild WHERE ${spec.idField} = old.id;`;
     const deleteNew = `DELETE FROM ${spec.name}_rebuild WHERE ${spec.idField} = new.id;`;
+    const touchNew = `INSERT OR IGNORE INTO ${touchedTable}(id) VALUES (new.id);`;
+    const touchOld = `INSERT OR IGNORE INTO ${touchedTable}(id) VALUES (old.id);`;
     db.exec(`CREATE TEMP TRIGGER ${insertTrigger} AFTER INSERT ON main.${table} BEGIN
+    ${touchNew}
     ${deleteNew}
     ${spec.insertNewSql}
   END;`);
     installed.push(insertTrigger);
     db.exec(`CREATE TEMP TRIGGER ${updateTrigger} AFTER UPDATE ON main.${table} BEGIN
+    ${touchOld}
+    ${touchNew}
     ${deleteOld}
     ${deleteNew}
     ${spec.insertNewSql}
   END;`);
     installed.push(updateTrigger);
     db.exec(`CREATE TEMP TRIGGER ${deleteTrigger} AFTER DELETE ON main.${table} BEGIN
+    ${touchOld}
     ${deleteOld}
   END;`);
     installed.push(deleteTrigger);
@@ -134,6 +143,7 @@ async function rebuildSearchIndex(
 ): Promise<void> {
     const stage = `${spec.name}_rebuild`;
     const previous = `${spec.name}_previous`;
+    const touchedTable = `${spec.name}_touched_ids`;
     const triggerNames: string[] = [];
     let swapped = false;
     try {
@@ -143,10 +153,11 @@ async function rebuildSearchIndex(
         db.exec(`DROP TABLE IF EXISTS main.${stage};`);
         db.exec(spec.createSql);
         if (spec.initializeSql) db.exec(spec.initializeSql);
-        installSearchRebuildTriggers(db, spec, triggerNames);
+        installSearchRebuildTriggers(db, spec, triggerNames, touchedTable);
 
         const selectPage = db.prepare(spec.selectSql);
         const deleteById = db.prepare(`DELETE FROM ${stage} WHERE ${spec.idField} = ?`);
+        const isTouched = db.prepare(`SELECT 1 FROM temp.${touchedTable} WHERE id = ? LIMIT 1`);
         const insert = db.prepare(
             `INSERT INTO ${stage}(${spec.columns.join(', ')}) VALUES (${spec.columns.map(() => '?').join(', ')})`,
         );
@@ -159,11 +170,11 @@ async function rebuildSearchIndex(
             const rows = selectPage.all(lastId, SEARCH_REBUILD_BATCH_SIZE) as SearchIndexRow[];
             if (rows.length === 0) break;
 
-            // Replacing each page by primary key also reconciles rows that a live-write
-            // trigger may already have mirrored into the staging FTS table.
+            // Only delete before insert when a live-write TEMP trigger actually mirrored this row,
+            // avoiding an O(N^2) UNINDEXED scan over the growing staging FTS5 table.
             withImmediateTransaction(db, () => {
                 for (const row of rows) {
-                    deleteById.run(row.id);
+                    if (isTouched.get(row.id)) deleteById.run(row.id);
                     insert.run(...spec.selectValues(row));
                 }
             });
@@ -217,6 +228,7 @@ async function rebuildSearchIndex(
         // On failure/cancellation the old live index remains untouched. A staging
         // table is disposable and is cleaned on this run or before the next rebuild.
         dropSearchRebuildTriggers(db, triggerNames);
+        db.exec(`DROP TABLE IF EXISTS temp.${touchedTable};`);
         if (!swapped) db.exec(`DROP TABLE IF EXISTS main.${stage};`);
     }
 }

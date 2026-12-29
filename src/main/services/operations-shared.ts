@@ -78,6 +78,22 @@ export interface BackgroundJobRecord {
 
 export const now = () => new Date().toISOString();
 
+export function runImmediateTransaction<T>(db: Database.Database, work: () => T): T {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+        const result = work();
+        db.exec('COMMIT');
+        return result;
+    } catch (error) {
+        try {
+            db.exec('ROLLBACK');
+        } catch {
+            /* Preserve the original error. */
+        }
+        throw error;
+    }
+}
+
 export function addOperationActivity(
     db: Database.Database,
     entityType: string,

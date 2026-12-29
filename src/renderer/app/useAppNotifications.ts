@@ -62,5 +62,5 @@ export function useAppNotifications({
             offOpenTarget();
             window.clearInterval(timer);
         };
-    }, [captureWindow, loading, webPushSetting]);
+    }, [captureWindow, loading]);
 }

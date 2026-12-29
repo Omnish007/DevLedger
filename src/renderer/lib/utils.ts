@@ -1,6 +1,13 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
+const fullDateFormatter = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+});
+const shortDateFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+
 export function cn(...inputs: ClassValue[]): string {
     return twMerge(clsx(inputs));
 }
@@ -9,9 +16,7 @@ export function formatDate(value: string | null | undefined): string {
     if (!value) return 'No date';
     const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
     if (Number.isNaN(date.getTime())) return 'Invalid date';
-    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(
-        date,
-    );
+    return fullDateFormatter.format(date);
 }
 
 export function formatRelative(value: string): string {
@@ -22,7 +27,7 @@ export function formatRelative(value: string): string {
     if (Math.abs(days) < 1) return 'Today';
     if (days === 1) return 'Tomorrow';
     if (days === -1) return 'Yesterday';
-    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date);
+    return shortDateFormatter.format(date);
 }
 
 export function formatBytes(bytes: number): string {

@@ -34,7 +34,7 @@ export function NoteTableToolbarMenu({ editor, inTable }: NoteTableToolbarMenuPr
     const tableCaps = useEditorState({
         editor,
         selector: ({ editor: instance }) => {
-            if (!instance || instance.isDestroyed || !instance.isActive('table')) {
+            if (!open || !instance || instance.isDestroyed || !instance.isActive('table')) {
                 return null;
             }
             return {

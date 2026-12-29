@@ -57,23 +57,24 @@ export class WorkspaceTasksService extends WorkspaceNotesService {
                 : match
                   ? ` AND (id IN (SELECT task_id FROM task_search WHERE task_search MATCH ?) OR lower(title) LIKE ? ESCAPE '\\' OR lower(description) LIKE ? ESCAPE '\\')`
                   : ` AND (lower(title) LIKE ? ESCAPE '\\' OR lower(description) LIKE ? ESCAPE '\\')`;
-        const where = `deleted_at IS NULL AND (? = 1 OR archived_at IS NULL) AND (? IS NULL OR project_id = ?) AND (? IS NULL OR status = ?)${queryClause} AND (? IS NOT NULL OR ? = 1 OR status NOT IN ('completed', 'cancelled'))`;
-        const queryParams =
-            normalizedQuery === ''
-                ? []
-                : match
-                  ? [match, likePattern, likePattern]
-                  : [likePattern, likePattern];
-        const params = [
-            includeArchived,
-            projectId,
-            projectId,
-            status,
-            status,
-            ...queryParams,
-            status,
-            includeCompleted ? 1 : 0,
-        ] as const;
+        const clauses: string[] = ['deleted_at IS NULL'];
+        const params: unknown[] = [];
+        if (!includeArchived) clauses.push('archived_at IS NULL');
+        if (projectId !== null) {
+            clauses.push('project_id = ?');
+            params.push(projectId);
+        }
+        if (status !== null) {
+            clauses.push('status = ?');
+            params.push(status);
+        } else if (!includeCompleted) {
+            clauses.push("status NOT IN ('completed', 'cancelled')");
+        }
+        if (normalizedQuery !== '') {
+            if (match) params.push(match, likePattern, likePattern);
+            else params.push(likePattern, likePattern);
+        }
+        const where = `${clauses.join(' AND ')}${queryClause}`;
         const totalRow = this.db
             .prepare(`SELECT count(*) AS total FROM tasks WHERE ${where}`)
             .get(...params) as { total: number };

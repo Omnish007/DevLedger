@@ -62,6 +62,21 @@ export class NotificationInboxService {
                     "SELECT * FROM reminders WHERE status IN ('scheduled', 'snoozed') AND due_at <= ? ORDER BY due_at ASC, id ASC LIMIT ?",
                 )
                 .all(at, limit) as Row[];
+            if (due.length === 0) return [] as string[];
+            const titlesByKey = this.loadEntityTitles(
+                due.map((r) => ({
+                    type: String(r['entity_type']) as keyof typeof entityTables,
+                    id: String(r['entity_id']),
+                })),
+            );
+            const insertNotification = this.db.prepare(
+                `INSERT OR IGNORE INTO notifications
+          (id, idempotency_key, reminder_id, entity_type, entity_id, kind, title, body, status, created_at, delivered_at)
+          VALUES (?, ?, ?, ?, ?, 'reminder', ?, ?, 'unread', ?, ?)`,
+            );
+            const markDelivered = this.db.prepare(
+                "UPDATE reminders SET status = 'delivered', last_delivered_at = ?, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'snoozed')",
+            );
             const created: string[] = [];
             for (const reminder of due) {
                 const reminderId = String(reminder['id']);
@@ -69,34 +84,40 @@ export class NotificationInboxService {
                 const key = `reminder:${reminderId}:${dueAt}`;
                 const entityType = String(reminder['entity_type']) as keyof typeof entityTables;
                 const entityId = String(reminder['entity_id']);
-                const entityTitle = this.getEntityTitle(entityType, entityId);
+                const entityTitle = titlesByKey.get(`${entityType}:${entityId}`) ?? `${entityType} record`;
                 const title = `Reminder · ${entityTitle}`.slice(0, 160);
                 const body = String(reminder['message'] || `${entityTitle} needs your attention.`).slice(
                     0,
                     1000,
                 );
-                const result = this.db
-                    .prepare(
-                        `INSERT OR IGNORE INTO notifications
-          (id, idempotency_key, reminder_id, entity_type, entity_id, kind, title, body, status, created_at, delivered_at)
-          VALUES (?, ?, ?, ?, ?, 'reminder', ?, ?, 'unread', ?, ?)`,
-                    )
-                    .run(randomUUID(), key, reminderId, entityType, entityId, title, body, at, at);
+                const result = insertNotification.run(
+                    randomUUID(),
+                    key,
+                    reminderId,
+                    entityType,
+                    entityId,
+                    title,
+                    body,
+                    at,
+                    at,
+                );
                 if (result.changes) created.push(key);
-                this.db
-                    .prepare(
-                        "UPDATE reminders SET status = 'delivered', last_delivered_at = ?, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'snoozed')",
-                    )
-                    .run(at, at, reminderId);
+                markDelivered.run(at, at, reminderId);
             }
             return created;
         });
         const keys = deliver.immediate() as string[];
-        const notifications = keys.map((key) =>
-            mapNotification(
-                this.db.prepare('SELECT * FROM notifications WHERE idempotency_key = ?').get(key) as Row,
-            ),
-        );
+        let notifications: InboxNotification[] = [];
+        if (keys.length > 0) {
+            const placeholders = keys.map(() => '?').join(',');
+            const rows = this.db
+                .prepare(`SELECT * FROM notifications WHERE idempotency_key IN (${placeholders})`)
+                .all(...keys) as Row[];
+            const byKey = new Map(rows.map((r) => [String(r['idempotency_key']), mapNotification(r)]));
+            notifications = keys
+                .map((key) => byKey.get(key))
+                .filter((item): item is InboxNotification => Boolean(item));
+        }
         const hasMore = Boolean(
             this.db
                 .prepare(
@@ -211,12 +232,37 @@ export class NotificationInboxService {
             .run(now()).changes;
     }
 
-    private getEntityTitle(type: keyof typeof entityTables, id: string): string {
-        const source = entityTables[type];
-        const row = this.db
-            .prepare(`SELECT ${source.label} AS label FROM ${source.table} WHERE id = ?`)
-            .get(id) as { label?: string } | undefined;
-        return row?.label || `${type} record`;
+    private loadEntityTitles(
+        refs: ReadonlyArray<{ type: keyof typeof entityTables; id: string }>,
+    ): Map<string, string> {
+        const idsByType = new Map<keyof typeof entityTables, Set<string>>();
+        for (const ref of refs) {
+            if (!entityTables[ref.type]) continue;
+            let set = idsByType.get(ref.type);
+            if (!set) {
+                set = new Set<string>();
+                idsByType.set(ref.type, set);
+            }
+            set.add(ref.id);
+        }
+        const titles = new Map<string, string>();
+        for (const [type, idSet] of idsByType) {
+            const source = entityTables[type];
+            const ids = [...idSet];
+            for (let i = 0; i < ids.length; i += 500) {
+                const slice = ids.slice(i, i + 500);
+                const placeholders = slice.map(() => '?').join(',');
+                const rows = this.db
+                    .prepare(
+                        `SELECT id, ${source.label} AS label FROM ${source.table} WHERE id IN (${placeholders})`,
+                    )
+                    .all(...slice) as Array<{ id: string; label?: string }>;
+                for (const row of rows) {
+                    if (row.label) titles.set(`${type}:${row.id}`, row.label);
+                }
+            }
+        }
+        return titles;
     }
 }
 

@@ -281,13 +281,21 @@ export function executeMcpTool(
                     includeArchived: args['includeArchived'] === true,
                     includeLocked: false,
                 });
+                const folderPathCache = new Map<string, string | null>();
+                const getFolderPath = (folderId: string | null): string | null => {
+                    if (!folderId) return null;
+                    if (folderPathCache.has(folderId)) return folderPathCache.get(folderId) ?? null;
+                    const resolved = getFolderBreadcrumbPath(deps.db, folderId);
+                    folderPathCache.set(folderId, resolved);
+                    return resolved;
+                };
                 return {
                     total: page.total,
                     hasMore: page.hasMore,
                     items: page.items.map((n) => ({
                         id: n.id,
                         projectId: n.projectId,
-                        folderPath: getFolderBreadcrumbPath(deps.db, n.folderId ?? null),
+                        folderPath: getFolderPath(n.folderId ?? null),
                         title: n.title,
                         summary: n.aiSummary || undefined,
                         lifecycleStatus: n.lifecycleStatus,
@@ -719,17 +727,21 @@ export function executeMcpTool(
             }
             if (action === 'read_doc_chunk') {
                 deps.policy.assertAllowed(client, 'devledger:read');
+                const offset = asNum(args['offset'], 0, 0, 10_000_000);
+                const maxChars = asNum(args['maxChars'], 8_000, 500, 16_000);
                 const doc = deps.db
                     .prepare(
-                        `SELECT id, project_id, title, extracted_text, is_encrypted FROM documents
-                         WHERE id = ? AND deleted_at IS NULL`,
+                        `SELECT id, project_id, title, length(extracted_text) AS total_length,
+                                substr(extracted_text, ?, ?) AS text_slice, is_encrypted
+                         FROM documents WHERE id = ? AND deleted_at IS NULL`,
                     )
-                    .get(asStr(args['id']) ?? '') as
+                    .get(offset + 1, maxChars, asStr(args['id']) ?? '') as
                     | {
                           id: string;
                           project_id: string | null;
                           title: string;
-                          extracted_text: string;
+                          total_length: number;
+                          text_slice: string;
                           is_encrypted: number;
                       }
                     | undefined;
@@ -737,16 +749,14 @@ export function executeMcpTool(
                 if (doc.is_encrypted)
                     throw new Error('Document is Vault-encrypted and inaccessible via MCP.');
                 deps.policy.assertAllowed(client, 'devledger:read', doc.project_id);
-                const offset = asNum(args['offset'], 0, 0, 10_000_000);
-                const maxChars = asNum(args['maxChars'], 8_000, 500, 16_000);
-                const slice = doc.extracted_text.slice(offset, offset + maxChars);
+                const totalLength = Number(doc.total_length ?? 0);
                 return {
                     id: doc.id,
                     title: doc.title,
                     offset,
-                    totalLength: doc.extracted_text.length,
-                    text: slice,
-                    nextOffset: offset + maxChars < doc.extracted_text.length ? offset + maxChars : null,
+                    totalLength,
+                    text: String(doc.text_slice ?? ''),
+                    nextOffset: offset + maxChars < totalLength ? offset + maxChars : null,
                 };
             }
             throw new Error(`Unsupported contacts_docs action: ${action}`);

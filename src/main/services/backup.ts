@@ -248,11 +248,11 @@ export class BackupService {
             // relative paths can be normalized to the portable forward-slash representation.
             const restoredDb = new DatabaseConstructor(databasePath, { fileMustExist: true });
             try {
-                const quickCheck = restoredDb.pragma('quick_check', { simple: true });
+                // integrity_check is a strict superset of quick_check; avoid scanning the full DB twice.
                 const integrityCheck = restoredDb.pragma('integrity_check', { simple: true });
                 const restoredSchemaVersion = Number(restoredDb.pragma('user_version', { simple: true }));
                 const foreignKeys = restoredDb.pragma('foreign_key_check') as unknown[];
-                if (quickCheck !== 'ok' || integrityCheck !== 'ok' || foreignKeys.length !== 0) {
+                if (integrityCheck !== 'ok' || foreignKeys.length !== 0) {
                     throw new Error('The restored database failed SQLite integrity or foreign-key checks.');
                 }
                 if (restoredSchemaVersion !== manifest.schemaVersion)
@@ -297,12 +297,12 @@ export class BackupService {
             await rename(nestedDatabasePath, liveLayoutDatabasePath);
             await rm(join(extractRoot, 'database'), { recursive: true, force: true });
             const restoredManifestPath = join(extractRoot, 'manifest.json');
-            const restoredManifest = JSON.parse(
-                await readFile(restoredManifestPath, 'utf8'),
-            ) as BackupManifest;
-            restoredManifest.files = restoredManifest.files.map((file) =>
-                file.path === 'database/northstar.sqlite' ? { ...file, path: 'northstar.sqlite' } : file,
-            );
+            const restoredManifest: BackupManifest = {
+                ...manifest,
+                files: manifest.files.map((file) =>
+                    file.path === 'database/northstar.sqlite' ? { ...file, path: 'northstar.sqlite' } : file,
+                ),
+            };
             await writeFile(restoredManifestPath, `${JSON.stringify(restoredManifest, null, 2)}\n`, {
                 mode: 0o600,
             });

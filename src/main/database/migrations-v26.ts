@@ -177,7 +177,27 @@ export function backfillNoteSearchFields(db: Database.Database): number {
         )
         .all() as Array<{ id: string; content: string }>;
 
-    const indexAllMissing = db.prepare(
+    const activeIds = db
+        .prepare('SELECT id FROM notes WHERE locked = 0 AND deleted_at IS NULL')
+        .all() as Array<{ id: string }>;
+    const existingSearch = new Set(
+        (db.prepare('SELECT note_id FROM note_search').all() as Array<{ note_id: string }>).map(
+            (r) => r.note_id,
+        ),
+    );
+    const existingTrigram = new Set(
+        (db.prepare('SELECT note_id FROM note_search_trigram').all() as Array<{ note_id: string }>).map(
+            (r) => r.note_id,
+        ),
+    );
+    const missingSearchIds = activeIds.filter((r) => !existingSearch.has(r.id)).map((r) => r.id);
+    const missingTrigramIds = activeIds.filter((r) => !existingTrigram.has(r.id)).map((r) => r.id);
+
+    if (rows.length === 0 && missingSearchIds.length === 0 && missingTrigramIds.length === 0) {
+        return 0;
+    }
+
+    const indexOneMissing = db.prepare(
         `INSERT INTO note_search(note_id, project_id, title, search_terms, key_facts, summary, folder_path, tags, search_body, search_identifiers)
          SELECT n.id, coalesce(n.project_id, ''), n.title,
              coalesce(n.ai_search_terms_json, ''), coalesce(n.ai_key_facts_json, ''), coalesce(n.ai_summary, ''),
@@ -185,16 +205,14 @@ export function backfillNoteSearchFields(db: Database.Database): number {
              CASE WHEN n.search_body_ready = 1 THEN n.search_body ELSE coalesce(n.content, '') END,
              coalesce(n.search_identifiers, '')
          FROM notes n
-         WHERE n.locked = 0 AND n.deleted_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM note_search ns WHERE ns.note_id = n.id)`,
+         WHERE n.id = ? AND n.locked = 0 AND n.deleted_at IS NULL`,
     );
-    const indexAllMissingTrigram = db.prepare(
+    const indexOneMissingTrigram = db.prepare(
         `INSERT INTO note_search_trigram(note_id, project_id, title, search_body)
          SELECT n.id, coalesce(n.project_id, ''), n.title,
              CASE WHEN n.search_body_ready = 1 THEN n.search_body ELSE coalesce(n.content, '') END
          FROM notes n
-         WHERE n.locked = 0 AND n.deleted_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM note_search_trigram nt WHERE nt.note_id = n.id)`,
+         WHERE n.id = ? AND n.locked = 0 AND n.deleted_at IS NULL`,
     );
 
     const updateStmt = db.prepare(
@@ -205,8 +223,12 @@ export function backfillNoteSearchFields(db: Database.Database): number {
             const fields = buildNoteSearchFields(row.content);
             updateStmt.run(fields.searchBody, fields.searchIdentifiers, row.id);
         }
-        indexAllMissing.run();
-        indexAllMissingTrigram.run();
+        for (const id of missingSearchIds) {
+            indexOneMissing.run(id);
+        }
+        for (const id of missingTrigramIds) {
+            indexOneMissingTrigram.run(id);
+        }
     });
     tx.immediate();
     return rows.length;

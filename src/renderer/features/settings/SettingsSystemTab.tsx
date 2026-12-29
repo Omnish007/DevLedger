@@ -92,16 +92,21 @@ export function SettingsSystemTab() {
         }
     }, [activityOffset, jobsOffset]);
 
+    const hasActiveJobs = jobsPage.items.some(
+        (job) => job.status === 'queued' || job.status === 'running',
+    );
     useEffect(() => {
         void refresh();
+        const intervalMs = hasActiveJobs ? 3000 : 15000;
         const timer = window.setInterval(() => {
+            if (document.hidden) return;
             void refresh();
-        }, 3000);
+        }, intervalMs);
         return () => {
             refreshRequestRef.current += 1;
             window.clearInterval(timer);
         };
-    }, [refresh]);
+    }, [refresh, hasActiveJobs]);
 
     async function cancelJob(jobId: string) {
         if (busy || cancellingJobId) return;

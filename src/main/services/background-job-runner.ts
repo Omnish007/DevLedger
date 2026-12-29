@@ -6,6 +6,7 @@ import {
     enqueueBackgroundJob,
     failBackgroundJob,
     finishBackgroundJob,
+    hasQueuedBackgroundJob,
     heartbeatBackgroundJob,
     isBackgroundJobCancellationRequested,
     recoverStaleBackgroundJobs,
@@ -98,10 +99,13 @@ export class BackgroundJobRunner {
         const id = this.enqueue(kind, targetType, targetId, payload, options);
         const deadline =
             Date.now() + Math.max(10_000, Math.min(options.timeoutMs ?? 15 * 60_000, 60 * 60_000));
+        const selectStatus = this.db.prepare(
+            'SELECT status, result_json, error_message FROM background_jobs WHERE id = ?',
+        );
         while (Date.now() < deadline) {
-            const row = this.db
-                .prepare('SELECT status, result_json, error_message FROM background_jobs WHERE id = ?')
-                .get(id) as Pick<BackgroundJobRow, 'status' | 'result_json' | 'error_message'> | undefined;
+            const row = selectStatus.get(id) as
+                | Pick<BackgroundJobRow, 'status' | 'result_json' | 'error_message'>
+                | undefined;
             if (!row) throw new Error('The queued background job could not be found.');
             if (row.status === 'succeeded')
                 return (row.result_json ? JSON.parse(row.result_json) : null) as T;
@@ -123,12 +127,15 @@ export class BackgroundJobRunner {
         while (!this.stopping) {
             let delayMs = this.active.size ? 100 : 500;
             try {
-                while (!this.stopping && this.active.size < this.concurrency) {
-                    const row = claimNextBackgroundJob(this.db, this.workerId, [...this.handlers.keys()]);
-                    if (!row) break;
-                    const controller = new AbortController();
-                    const promise = this.execute(row, controller).finally(() => this.active.delete(row.id));
-                    this.active.set(row.id, { controller, promise });
+                const supportedKinds = [...this.handlers.keys()];
+                if (this.active.size < this.concurrency && hasQueuedBackgroundJob(this.db, supportedKinds)) {
+                    while (!this.stopping && this.active.size < this.concurrency) {
+                        const row = claimNextBackgroundJob(this.db, this.workerId, supportedKinds);
+                        if (!row) break;
+                        const controller = new AbortController();
+                        const promise = this.execute(row, controller).finally(() => this.active.delete(row.id));
+                        this.active.set(row.id, { controller, promise });
+                    }
                 }
                 delayMs = this.active.size ? 100 : 500;
             } catch (error) {

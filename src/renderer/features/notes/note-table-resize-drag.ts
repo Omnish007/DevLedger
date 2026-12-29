@@ -93,23 +93,35 @@ export function startTableColumnResizeDrag({
 
     publishColPreview(startPcts[divider.colIndex]!, startPcts[divider.colIndex + 1]!);
 
+    let moveRafId: number | null = null;
+    let pendingLeftPct = startPcts[divider.colIndex]!;
+    let pendingRightPct = startPcts[divider.colIndex + 1]!;
+
     const onMove = (moveEvent: MouseEvent) => {
         const deltaPct = ((moveEvent.clientX - startX) / totalWidth) * 100;
         const leftPct = Number(
             Math.min(pairSum - minPct, Math.max(minPct, startPcts[divider.colIndex]! + deltaPct)).toFixed(1),
         );
         const rightPct = Number((pairSum - leftPct).toFixed(1));
-        latestPcts = [...startPcts];
         latestPcts[divider.colIndex] = leftPct;
         latestPcts[divider.colIndex + 1] = rightPct;
-        // Do not mutate ProseMirror DOM styles mid-drag; ProseMirror's DOMObserver
-        // replaces table/cell elements and tears down the active drag overlay.
-        publishColPreview(leftPct, rightPct);
+        pendingLeftPct = leftPct;
+        pendingRightPct = rightPct;
+        if (moveRafId !== null) return;
+        // Do not mutate ProseMirror DOM styles mid-drag; coalesce preview renders to display refresh.
+        moveRafId = window.requestAnimationFrame(() => {
+            moveRafId = null;
+            publishColPreview(pendingLeftPct, pendingRightPct);
+        });
     };
 
     const stopListeners = () => {
         if (!listenersActive) return;
         listenersActive = false;
+        if (moveRafId !== null) {
+            window.cancelAnimationFrame(moveRafId);
+            moveRafId = null;
+        }
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         isDraggingRef.current = false;
@@ -134,7 +146,7 @@ export function startTableColumnResizeDrag({
         });
     };
 
-    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mousemove', onMove, { passive: true });
     window.addEventListener('mouseup', onUp);
     return cleanup;
 }
@@ -207,14 +219,24 @@ export function startTableRowResizeDrag({
 
     publishRowPreview(startHeight);
 
+    let moveRafId: number | null = null;
+
     const onMove = (moveEvent: MouseEvent) => {
         latestHeight = Math.min(480, Math.max(36, Math.round(startHeight + (moveEvent.clientY - startY))));
-        publishRowPreview(latestHeight);
+        if (moveRafId !== null) return;
+        moveRafId = window.requestAnimationFrame(() => {
+            moveRafId = null;
+            publishRowPreview(latestHeight);
+        });
     };
 
     const stopListeners = () => {
         if (!listenersActive) return;
         listenersActive = false;
+        if (moveRafId !== null) {
+            window.cancelAnimationFrame(moveRafId);
+            moveRafId = null;
+        }
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         isDraggingRef.current = false;
@@ -239,7 +261,7 @@ export function startTableRowResizeDrag({
         });
     };
 
-    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mousemove', onMove, { passive: true });
     window.addEventListener('mouseup', onUp);
     return cleanup;
 }

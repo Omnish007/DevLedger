@@ -59,9 +59,15 @@ function mapClient(row: Record<string, unknown>): McpClientRecord {
 export class McpPolicyService {
     private readonly db: Database.Database;
     private readonly writeBuckets = new Map<string, number[]>();
+    private readonly selectClientByHashStmt: Database.Statement<[string]>;
+    private readonly touchClientUsedStmt: Database.Statement<[string, string]>;
 
     constructor(db: Database.Database) {
         this.db = db;
+        this.selectClientByHashStmt = db.prepare(
+            'SELECT * FROM mcp_clients WHERE token_hash = ? AND enabled = 1',
+        );
+        this.touchClientUsedStmt = db.prepare('UPDATE mcp_clients SET last_used_at = ? WHERE id = ?');
     }
 
     isPaused(): boolean {
@@ -167,18 +173,18 @@ export class McpPolicyService {
     authenticateToken(rawToken: string): McpClientRecord | null {
         if (!rawToken || !rawToken.startsWith('dl_mcp_')) return null;
         const expectedHash = hashMcpToken(rawToken);
-        const row = this.db
-            .prepare('SELECT * FROM mcp_clients WHERE token_hash = ? AND enabled = 1')
-            .get(expectedHash) as Record<string, unknown> | undefined;
+        const row = this.selectClientByHashStmt.get(expectedHash) as Record<string, unknown> | undefined;
         if (!row) return null;
         const actualBuf = Buffer.from(String(row['token_hash']), 'hex');
         const expectedBuf = Buffer.from(expectedHash, 'hex');
         if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
             return null;
         }
-        this.db
-            .prepare('UPDATE mcp_clients SET last_used_at = ? WHERE id = ?')
-            .run(nowIso(), String(row['id']));
+        const nowMs = Date.now();
+        const prevUsedMs = row['last_used_at'] ? Date.parse(String(row['last_used_at'])) : 0;
+        if (!prevUsedMs || nowMs - prevUsedMs >= 30_000) {
+            this.touchClientUsedStmt.run(new Date(nowMs).toISOString(), String(row['id']));
+        }
         return mapClient(row);
     }
 

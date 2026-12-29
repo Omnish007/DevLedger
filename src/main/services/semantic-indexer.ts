@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { SearchResult, SemanticIndexReport, SemanticVectorStats } from '../../shared/contracts.js';
+import { SEMANTIC_CHUNK_SEARCH_TRIGGERS } from '../database/fts-schema.ts';
 import { stripHtmlToPlainText } from '../../domain/html-text.ts';
 import { quantizeInt8Vector, splitIntoChunks, vectorBandBuckets } from '../../domain/vector-search.ts';
 import {
@@ -392,7 +393,23 @@ export class SemanticIndexer {
                     this.saveSetting('ai.semantic.activeGeneration', generation);
                     this.saveSetting('ai.semantic.activeModel', model);
                     this.saveSetting('ai.semantic.indexedAt', completedAt);
-                    this.db.prepare('DELETE FROM semantic_chunks WHERE generation_id <> ?').run(generation);
+                    // Drop the per-row UNINDEXED FTS5 delete trigger so bulk purging old generations runs in O(N), not O(N^2).
+                    this.db.exec('DROP TRIGGER IF EXISTS semantic_chunk_search_delete');
+                    try {
+                        this.db
+                            .prepare(
+                                'DELETE FROM semantic_vector_buckets WHERE chunk_id IN (SELECT id FROM semantic_chunks WHERE generation_id <> ?)',
+                            )
+                            .run(generation);
+                        this.db
+                            .prepare(
+                                'DELETE FROM semantic_chunk_search WHERE chunk_id IN (SELECT id FROM semantic_chunks WHERE generation_id <> ?)',
+                            )
+                            .run(generation);
+                        this.db.prepare('DELETE FROM semantic_chunks WHERE generation_id <> ?').run(generation);
+                    } finally {
+                        this.db.exec(SEMANTIC_CHUNK_SEARCH_TRIGGERS[1]!);
+                    }
                     this.saveSetting('ai.semantic.progress', { status: 'complete', ...report });
                     this.db.exec('COMMIT');
                 } catch (error) {
@@ -764,9 +781,15 @@ export class SemanticIndexer {
                 total: number;
             };
             deletedChunks = Number(countRow.total);
-            this.db.prepare('DELETE FROM semantic_chunks').run();
-            this.db.prepare('DELETE FROM semantic_vector_buckets').run();
-            this.db.prepare('DELETE FROM semantic_chunk_search').run();
+            // Avoid O(N^2) per-row UNINDEXED FTS5 deletes during full index clear.
+            this.db.exec('DROP TRIGGER IF EXISTS semantic_chunk_search_delete');
+            try {
+                this.db.prepare('DELETE FROM semantic_chunks').run();
+                this.db.prepare('DELETE FROM semantic_vector_buckets').run();
+                this.db.prepare('DELETE FROM semantic_chunk_search').run();
+            } finally {
+                this.db.exec(SEMANTIC_CHUNK_SEARCH_TRIGGERS[1]!);
+            }
             this.db
                 .prepare(
                     `DELETE FROM app_settings WHERE key IN (

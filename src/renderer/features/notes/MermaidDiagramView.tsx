@@ -30,6 +30,29 @@ async function getMermaid(isDark: boolean): Promise<MermaidApi> {
     return mermaid;
 }
 
+const darkModeListeners = new Set<(dark: boolean) => void>();
+let sharedDarkObserver: MutationObserver | null = null;
+
+function subscribeDocumentDarkMode(listener: (dark: boolean) => void): () => void {
+    const root = document.documentElement;
+    darkModeListeners.add(listener);
+    if (!sharedDarkObserver) {
+        sharedDarkObserver = new MutationObserver(() => {
+            const dark = root.classList.contains('dark');
+            for (const notify of darkModeListeners) notify(dark);
+        });
+        sharedDarkObserver.observe(root, { attributes: true, attributeFilter: ['class'] });
+    }
+    listener(root.classList.contains('dark'));
+    return () => {
+        darkModeListeners.delete(listener);
+        if (darkModeListeners.size === 0 && sharedDarkObserver) {
+            sharedDarkObserver.disconnect();
+            sharedDarkObserver = null;
+        }
+    };
+}
+
 function useDocumentDarkMode(): boolean {
     const [isDark, setIsDark] = useState(
         () => typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
@@ -37,12 +60,7 @@ function useDocumentDarkMode(): boolean {
 
     useEffect(() => {
         if (typeof document === 'undefined') return;
-        const root = document.documentElement;
-        const sync = () => setIsDark(root.classList.contains('dark'));
-        sync();
-        const observer = new MutationObserver(sync);
-        observer.observe(root, { attributes: true, attributeFilter: ['class'] });
-        return () => observer.disconnect();
+        return subscribeDocumentDarkMode(setIsDark);
     }, []);
 
     return isDark;

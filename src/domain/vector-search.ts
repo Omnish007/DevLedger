@@ -93,14 +93,27 @@ export function splitIntoChunks(
         throw new Error('Chunk overlap must be smaller than the chunk size.');
     if (!Number.isInteger(maxChars) || maxChars < 400 || maxChars > 24_000)
         throw new Error('Chunk character limit must be between 400 and 24,000 characters.');
-    const cleaned = [...value.replace(/\r\n?/g, '\n')]
-        .map((ch) => {
-            const code = ch.charCodeAt(0);
-            return code <= 0x08 || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f)
-                ? ' '
-                : ch;
-        })
-        .join('');
+    const lineNormalized = value.replace(/\r\n?/g, '\n');
+    let hasControl = false;
+    for (let i = 0; i < lineNormalized.length; i += 1) {
+        const code = lineNormalized.charCodeAt(i);
+        if (code <= 0x08 || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f)) {
+            hasControl = true;
+            break;
+        }
+    }
+    let cleaned = lineNormalized;
+    if (hasControl) {
+        const chars = new Array<string>(lineNormalized.length);
+        for (let i = 0; i < lineNormalized.length; i += 1) {
+            const code = lineNormalized.charCodeAt(i);
+            chars[i] =
+                code <= 0x08 || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f)
+                    ? ' '
+                    : lineNormalized[i]!;
+        }
+        cleaned = chars.join('');
+    }
     const normalized = cleaned.trim();
     if (!normalized) return [];
     const paragraphs = expandStructuredParagraphs(normalized);

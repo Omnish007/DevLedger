@@ -2,6 +2,11 @@ import { stripProtectedBlocksForProcessing } from './note-content-policy.ts';
 
 const MARK_OPEN = '\uE001';
 const MARK_CLOSE = '\uE002';
+const TRAILING_TAG_RE = new RegExp(
+    `<\\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\\s+[^<>…${MARK_OPEN}${MARK_CLOSE}]*)?$`,
+    'g',
+);
+const RESTORE_MARK_RE = new RegExp(`${MARK_OPEN}([\\s\\S]*?)${MARK_CLOSE}`, 'g');
 
 function decodeBasicEntities(value: string): string {
     return value
@@ -37,13 +42,10 @@ export function stripHtmlToPlainText(value: string, options: { preserveMark?: bo
     // Match tag names beginning with an ASCII letter or '/'/'!' so math like `a < b` is untouched.
     text = text.replace(/<\/?[a-zA-Z!][a-zA-Z0-9:-]*(?:\s[^<>]*?)?\/?>/g, ' ');
     // Strip incomplete trailing HTML tags cut off by SQLite snippet() or substr() truncation.
-    text = text.replace(
-        new RegExp(`<\\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\\s+[^<>…${MARK_OPEN}${MARK_CLOSE}]*)?$`, 'g'),
-        ' ',
-    );
+    text = text.replace(TRAILING_TAG_RE, ' ');
     text = decodeBasicEntities(text);
     if (options.preserveMark) {
-        text = text.replace(new RegExp(`${MARK_OPEN}([\\s\\S]*?)${MARK_CLOSE}`, 'g'), '<mark>$1</mark>');
+        text = text.replace(RESTORE_MARK_RE, '<mark>$1</mark>');
         text = text.replaceAll(MARK_OPEN, '').replaceAll(MARK_CLOSE, '');
     }
     return text

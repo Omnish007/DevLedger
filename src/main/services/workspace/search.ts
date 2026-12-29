@@ -6,6 +6,7 @@ import { buildLexicalQueryPlan } from '../../../domain/validation.ts';
 import { WorkspaceDashboardService } from './dashboard.ts';
 import {
     countHiddenNotes,
+    hydrateNoteSearchResults,
     type SearchEntityContext,
     searchContactsRanked,
     searchDocumentsRanked,
@@ -87,6 +88,9 @@ export class WorkspaceSearchService extends WorkspaceDashboardService {
 
         const allLists: Array<Array<RankedIdItem<SearchResult>>> = [];
         const allWeights: number[] = [];
+        const tagExistsCache = new Map<string, boolean>();
+        const projectFilterCache = new Map<string, string | null>();
+        const folderFilterCache = new Map<string, string | null>();
         let resolvedProjectId: string | null = input.projectId ?? null;
         let queryText = '';
 
@@ -107,7 +111,13 @@ export class WorkspaceSearchService extends WorkspaceDashboardService {
             }
             let projectParam = input.projectId ?? null;
             if (filters.project) {
-                projectParam = this.resolveProjectFilter(filters.project, projectParam);
+                const projKey = `${projectParam ?? ''}\0${filters.project}`;
+                if (projectFilterCache.has(projKey)) {
+                    projectParam = projectFilterCache.get(projKey) ?? null;
+                } else {
+                    projectParam = this.resolveProjectFilter(filters.project, projectParam);
+                    projectFilterCache.set(projKey, projectParam);
+                }
                 if (!projectParam) continue;
                 resolvedProjectId = projectParam;
             }
@@ -125,16 +135,28 @@ export class WorkspaceSearchService extends WorkspaceDashboardService {
                 continue;
             }
             const tagName = filters.tag ?? null;
-            if (
-                tagName &&
-                !this.db.prepare('SELECT id FROM tags WHERE name = ? COLLATE NOCASE').get(tagName)
-            ) {
-                continue;
+            if (tagName) {
+                const tagKey = tagName.toLowerCase();
+                let exists = tagExistsCache.get(tagKey);
+                if (exists === undefined) {
+                    exists = Boolean(
+                        this.db.prepare('SELECT id FROM tags WHERE name = ? COLLATE NOCASE').get(tagName),
+                    );
+                    tagExistsCache.set(tagKey, exists);
+                }
+                if (!exists) continue;
             }
-            const folderIdFilter = filters.folder
-                ? this.resolveFolderFilter(filters.folder, projectParam)
-                : null;
-            if (filters.folder && !folderIdFilter) continue;
+            let folderIdFilter: string | null = null;
+            if (filters.folder) {
+                const folderKey = `${projectParam ?? ''}\0${filters.folder}`;
+                if (folderFilterCache.has(folderKey)) {
+                    folderIdFilter = folderFilterCache.get(folderKey) ?? null;
+                } else {
+                    folderIdFilter = this.resolveFolderFilter(filters.folder, projectParam);
+                    folderFilterCache.set(folderKey, folderIdFilter);
+                }
+                if (!folderIdFilter) continue;
+            }
 
             if (i === 0) queryText = filters.text.trim().toLowerCase();
             // Timezone-safe local calendar date boundaries (fixes UTC vs localtime mismatch).
@@ -182,7 +204,10 @@ export class WorkspaceSearchService extends WorkspaceDashboardService {
             },
         });
         const totalMatched = fused.length;
-        const page = fused.slice(offset, offset + limit).map((e) => e.item);
+        const page = hydrateNoteSearchResults(
+            this.db,
+            fused.slice(offset, offset + limit).map((e) => e.item),
+        );
         const hidden = countHiddenNotes(this.db, resolvedProjectId);
         const hasMore = offset + page.length < totalMatched;
         return {

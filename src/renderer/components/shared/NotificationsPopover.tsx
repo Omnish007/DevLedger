@@ -125,9 +125,11 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
 
     useEffect(() => {
         void loadInbox();
+        // Events push updates while closed; keep only a slow fallback poll when hidden.
         const timer = window.setInterval(() => {
+            if (document.hidden) return;
             void loadInbox();
-        }, 15_000);
+        }, open ? 15_000 : 60_000);
         const onUpdated = () => {
             void loadInbox();
         };
@@ -137,7 +139,7 @@ export function NotificationsPopover({ onNavigateTarget }: NotificationsPopoverP
             window.clearInterval(timer);
             window.removeEventListener(NOTIFICATION_UPDATED_EVENT, onUpdated);
         };
-    }, [loadInbox]);
+    }, [loadInbox, open]);
 
     return (
         <Popover

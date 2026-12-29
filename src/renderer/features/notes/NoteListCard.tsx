@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { FileText, FolderKanban, LockKeyhole } from 'lucide-react';
 import { stripHtmlToPlainText } from '@domain/html-text';
 import type { NoteRecord } from '@shared/contracts';
@@ -17,7 +17,7 @@ interface NoteListCardProps {
 /**
  * Tactile note card rendered inside the virtualized Notes sidebar.
  */
-export function NoteListCard({
+export const NoteListCard = memo(function NoteListCard({
     note,
     selected,
     checked = false,
@@ -26,7 +26,10 @@ export function NoteListCard({
     onToggleCheck,
 }: NoteListCardProps) {
     const shiftKeyRef = useRef(false);
-    const excerpt = note.locked ? 'Protected content' : stripHtmlToPlainText(note.content) || 'Empty note';
+    const excerpt = useMemo(
+        () => (note.locked ? 'Protected content' : stripHtmlToPlainText(note.content) || 'Empty note'),
+        [note.locked, note.content],
+    );
 
     return (
         <div className="flex h-full items-stretch gap-1.5 pb-2.5">
@@ -117,4 +120,4 @@ export function NoteListCard({
             </button>
         </div>
     );
-}
+});

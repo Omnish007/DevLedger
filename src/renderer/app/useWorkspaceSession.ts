@@ -49,6 +49,8 @@ export function useWorkspaceSession(captureWindow: boolean) {
     const [fatalError, setFatalError] = useState('');
 
     const notesFlushRef = useRef<(() => Promise<boolean>) | null>(null);
+    const metadataRef = useRef<AppMetadata | null>(metadata);
+    metadataRef.current = metadata;
     const viewRequestRef = useRef(0);
     const refreshRequestRef = useRef(0);
     const dashboardSummaryPrefetched = useRef(false);
@@ -91,12 +93,14 @@ export function useWorkspaceSession(captureWindow: boolean) {
                 }
                 case 'settings': {
                     const [meta, settingRows, vault] = await Promise.all([
-                        window.devLedger.app.getMetadata(),
+                        metadataRef.current
+                            ? Promise.resolve(metadataRef.current)
+                            : window.devLedger.app.getMetadata(),
                         window.devLedger.settings.getAll(),
                         window.devLedger.vault.status(),
                     ]);
                     if (!isCurrent()) return;
-                    setMetadata(meta);
+                    if (!metadataRef.current) setMetadata(meta);
                     setSettings(settingRows);
                     setVaultStatus(vault);
                     break;

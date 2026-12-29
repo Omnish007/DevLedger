@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { normalizePage } from '../../domain/pagination.ts';
 import type { PageRequest, PageResult } from '../../shared/contracts.js';
-import { addOperationActivity, now } from './operations-shared.ts';
+import { addOperationActivity, now, runImmediateTransaction } from './operations-shared.ts';
 
 export function addTaskDependency(db: Database.Database, taskId: string, dependsOnTaskId: string): void {
     if (taskId === dependsOnTaskId) throw new Error('A task cannot depend on itself.');
@@ -29,16 +29,18 @@ export function addTaskDependency(db: Database.Database, taskId: string, depends
         )
         .get(dependsOnTaskId, taskId) as { creates_cycle: number } | undefined;
     if (cycle) throw new Error('This dependency would create a cycle.');
-    db.prepare(
-        'INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id, created_at) VALUES (?, ?, ?)',
-    ).run(taskId, dependsOnTaskId, now());
-    addOperationActivity(
-        db,
-        'task',
-        taskId,
-        'dependency_added',
-        `Added dependency on task ${dependsOnTaskId}`,
-    );
+    runImmediateTransaction(db, () => {
+        db.prepare(
+            'INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id, created_at) VALUES (?, ?, ?)',
+        ).run(taskId, dependsOnTaskId, now());
+        addOperationActivity(
+            db,
+            'task',
+            taskId,
+            'dependency_added',
+            `Added dependency on task ${dependsOnTaskId}`,
+        );
+    });
 }
 
 export function removeTaskDependency(db: Database.Database, taskId: string, dependsOnTaskId: string): void {

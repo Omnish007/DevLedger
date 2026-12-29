@@ -100,10 +100,12 @@ export function NotesSidebar({
         }
     });
 
+    const foldersReqRef = useRef(0);
     const loadFolders = useCallback(async () => {
+        const requestId = ++foldersReqRef.current;
         try {
             const list = await window.devLedger.folders.list();
-            setFolders(list);
+            if (requestId === foldersReqRef.current) setFolders(list);
         } catch {
             /* Graceful fallback when folder API is unavailable in isolated tests. */
         }
@@ -111,7 +113,10 @@ export function NotesSidebar({
 
     useEffect(() => {
         void loadFolders();
-    }, [loadFolders, notes.length]);
+        return () => {
+            foldersReqRef.current += 1;
+        };
+    }, [loadFolders]);
 
     const pinnedCount = notes.filter((n) => n.isPinned && !n.locked && !n.archivedAt).length;
     const prevPinnedCountRef = useRef(pinnedCount);

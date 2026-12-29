@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 /**
  * Reusable multi-select state supporting individual toggling, shift-range selection, and select-all.
@@ -55,13 +55,17 @@ export function useMultiSelect() {
         setSelectedIds(Array.from(new Set(ids)));
     }, []);
 
-    return {
-        selectedIds,
-        selectedSet: new Set(selectedIds),
-        count: selectedIds.length,
-        toggleOne,
-        selectAll,
-        clear,
-        setSelection,
-    };
+    const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+    return useMemo(
+        () => ({
+            selectedIds,
+            selectedSet,
+            count: selectedIds.length,
+            toggleOne,
+            selectAll,
+            clear,
+            setSelection,
+        }),
+        [selectedIds, selectedSet, toggleOne, selectAll, clear, setSelection],
+    );
 }

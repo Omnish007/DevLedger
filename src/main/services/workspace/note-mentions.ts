@@ -11,11 +11,35 @@ const ACTIVE_TABLE_BY_ENTITY: Record<EntityType, string> = {
     contact: 'contacts',
 };
 
-function targetIsActive(db: Database.Database, entityType: EntityType, entityId: string): boolean {
-    const table = ACTIVE_TABLE_BY_ENTITY[entityType];
-    if (!table) return false;
-    const row = db.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND deleted_at IS NULL`).get(entityId);
-    return Boolean(row);
+function loadActiveTargetKeys(
+    db: Database.Database,
+    refs: ReadonlyArray<{ entityType: EntityType; id: string }>,
+): Set<string> {
+    const idsByType = new Map<EntityType, Set<string>>();
+    for (const ref of refs) {
+        if (!ACTIVE_TABLE_BY_ENTITY[ref.entityType]) continue;
+        let set = idsByType.get(ref.entityType);
+        if (!set) {
+            set = new Set<string>();
+            idsByType.set(ref.entityType, set);
+        }
+        set.add(ref.id);
+    }
+    const active = new Set<string>();
+    const CHUNK = 500;
+    for (const [entityType, idSet] of idsByType) {
+        const table = ACTIVE_TABLE_BY_ENTITY[entityType];
+        const ids = [...idSet];
+        for (let i = 0; i < ids.length; i += CHUNK) {
+            const slice = ids.slice(i, i + CHUNK);
+            const placeholders = slice.map(() => '?').join(',');
+            const rows = db
+                .prepare(`SELECT id FROM ${table} WHERE id IN (${placeholders}) AND deleted_at IS NULL`)
+                .all(...slice) as Array<{ id: string }>;
+            for (const row of rows) active.add(`${entityType}:${row.id}`);
+        }
+    }
+    return active;
 }
 
 /**
@@ -23,10 +47,11 @@ function targetIsActive(db: Database.Database, entityType: EntityType, entityId:
  * structured `@mention` chips currently present in its persisted HTML body.
  */
 export function syncNoteMentionLinks(db: Database.Database, noteId: string, html: string, now: string): void {
-    const refs = extractMentionRefsFromHtml(html).filter(
-        (ref) =>
-            !(ref.entityType === 'note' && ref.id === noteId) && targetIsActive(db, ref.entityType, ref.id),
+    const candidates = extractMentionRefsFromHtml(html).filter(
+        (ref) => !(ref.entityType === 'note' && ref.id === noteId),
     );
+    const activeKeys = candidates.length > 0 ? loadActiveTargetKeys(db, candidates) : new Set<string>();
+    const refs = candidates.filter((ref) => activeKeys.has(`${ref.entityType}:${ref.id}`));
     const desiredKeys = new Set(refs.map((ref) => `${ref.entityType}:${ref.id}`));
 
     const existing = db
