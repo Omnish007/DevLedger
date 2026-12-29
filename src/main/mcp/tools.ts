@@ -3,15 +3,20 @@ import type Database from 'better-sqlite3';
 import type {
     ActorContext,
     AutoCaptureInput,
+    BulkNoteAction,
     EntityType,
     McpClientRecord,
     NoteLifecycleStatus,
-    TaskPriority,
-    TaskStatus,
+    ProjectDeleteMode,
     WorkspaceMutationTopic,
 } from '../../shared/contracts.js';
 import { extractNoteOutline, extractNoteSection, type TimeWindowPreset } from '../../domain/search-text.ts';
-import { envToExample, scanForPlaintextSecrets } from '../../domain/secret-scanner.ts';
+import { scanForPlaintextSecrets } from '../../domain/secret-scanner.ts';
+import type { DocumentStorageService } from '../services/storage.ts';
+import type { NotificationInboxService } from '../services/notification-inbox.ts';
+import type { OllamaService } from '../services/ollama.ts';
+import type { SecretBlockService } from '../services/secret-blocks.ts';
+import type { BackgroundJobRunner } from '../services/background-job-runner.ts';
 import { WorkspaceService } from '../services/workspace.ts';
 import { WorkspaceOperationsService } from '../services/operations.ts';
 import { executeAutoCapture } from '../services/workspace/auto-capture.ts';
@@ -25,8 +30,17 @@ import {
     moveNoteFolder,
     renameNoteFolder,
 } from '../services/workspace/note-folders.ts';
-import { restoreFromTrash, listTrashPage } from '../services/workspace/trash.ts';
 import type { McpPolicyService } from './policy.ts';
+import {
+    CONTACTS_DOCS_READ_ACTIONS,
+    OPS_READ_ACTIONS,
+    TASKS_READ_ACTIONS,
+    executeContactsDocsTool,
+    executeOpsTool,
+    executeTasksTool,
+    executeTrashTool,
+    type McpToolHelpers,
+} from './tools-ops.ts';
 
 import { COMPACT_MCP_TOOLS, type McpToolDefinition } from './tool-schemas.ts';
 export { COMPACT_MCP_TOOLS, type McpToolDefinition };
@@ -36,7 +50,31 @@ export interface McpRuntimeDeps {
     workspace: WorkspaceService;
     operations: WorkspaceOperationsService;
     policy: McpPolicyService;
+    documents?: DocumentStorageService | undefined;
+    notifications?: NotificationInboxService | undefined;
+    jobs?: BackgroundJobRunner | undefined;
+    ollama?: OllamaService | undefined;
+    secretBlocks?: SecretBlockService | undefined;
+    onRemindersChanged?: (() => void) | undefined;
     onMutated?: ((topics: WorkspaceMutationTopic[]) => void) | undefined;
+}
+
+const ENV_KEY_LINE_RE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
+
+/** Extracts strictly `.env` variable names (drops all values, comments, and non-assignment lines). */
+function extractStrictEnvKeys(plaintext: string): string[] {
+    const seen = new Set<string>();
+    const keys: string[] = [];
+    for (const line of plaintext.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const match = ENV_KEY_LINE_RE.exec(trimmed);
+        if (match && match[1] && !seen.has(match[1])) {
+            seen.add(match[1]);
+            keys.push(match[1]);
+        }
+    }
+    return keys;
 }
 
 const DEFAULT_MAX_CHARS = 12_000;
@@ -84,18 +122,9 @@ export function executeMcpTool(
         toolName === 'auto_capture' ||
         (toolName === 'projects' && args['action'] !== 'list' && args['action'] !== 'get') ||
         (toolName === 'folders' && args['action'] !== 'list') ||
-        (toolName === 'tasks' && !['list', 'get', 'ready'].includes(String(args['action']))) ||
-        (toolName === 'ops' &&
-            ![
-                'list_blockers',
-                'list_links',
-                'list_tags',
-                'list_reminders',
-                'list_activity',
-                'list_templates',
-            ].includes(String(args['action']))) ||
-        (toolName === 'contacts_docs' &&
-            !['list_contacts', 'list_docs', 'read_doc_chunk'].includes(String(args['action']))) ||
+        (toolName === 'tasks' && !TASKS_READ_ACTIONS.has(String(args['action']))) ||
+        (toolName === 'ops' && !OPS_READ_ACTIONS.has(String(args['action']))) ||
+        (toolName === 'contacts_docs' && !CONTACTS_DOCS_READ_ACTIONS.has(String(args['action']))) ||
         (toolName === 'trash' && args['action'] !== 'list');
 
     if (idempotencyKey && isMutating) {
@@ -119,10 +148,22 @@ export function executeMcpTool(
         deps.policy.assertAllowed(client, 'devledger:delete', projectId);
         deps.policy.assertWriteRateLimit(client.id);
     };
+    const helpers: McpToolHelpers = {
+        asStr,
+        asNum,
+        asStrArr,
+        stripUndefined,
+        guardWrite,
+        guardDelete,
+        withIdempotency,
+    };
 
     switch (toolName) {
         case 'workspace_pulse': {
             deps.policy.assertAllowed(client, 'devledger:read');
+            if (args['detail'] === 'dashboard') {
+                return deps.workspace.dashboardSummary();
+            }
             return getWorkspacePulse(deps.db, { ...scopeOpts, timeZone: asStr(args['timeZone']) });
         }
         case 'work_digest': {
@@ -174,7 +215,9 @@ export function executeMcpTool(
             if (action === 'list') {
                 deps.policy.assertAllowed(client, 'devledger:read');
                 const page = deps.workspace.listProjectsPage({
-                    limit: 50,
+                    query: asStr(args['query']),
+                    limit: asNum(args['limit'], 50, 1, 50),
+                    offset: asNum(args['offset'], 0, 0, 100_000),
                     includeArchived: args['includeArchived'] === true,
                 });
                 return page.items.filter((p) => {
@@ -201,6 +244,17 @@ export function executeMcpTool(
                 return withIdempotency(proj, ['project']);
             }
             const id = asStr(args['id']) ?? '';
+            if (action === 'trash') {
+                guardDelete(id);
+                const mode: ProjectDeleteMode = asStr(args['mode']) === 'detach' ? 'detach' : 'cascade';
+                return withIdempotency(deps.workspace.removeProject(id, mode), [
+                    'project',
+                    'note',
+                    'task',
+                    'document',
+                    'trash',
+                ]);
+            }
             guardWrite(id);
             if (action === 'update') {
                 return withIdempotency(
@@ -276,6 +330,7 @@ export function executeMcpTool(
                 deps.policy.assertAllowed(client, 'devledger:read', pid ?? undefined);
                 const page = deps.workspace.listNotesPage({
                     projectId: pid,
+                    query: asStr(args['query']),
                     limit: asNum(args['limit'], 15, 1, 50),
                     offset: asNum(args['offset'], 0, 0, 100_000),
                     includeArchived: args['includeArchived'] === true,
@@ -368,6 +423,17 @@ export function executeMcpTool(
                 );
                 return withIdempotency(note, ['note']);
             }
+            if (action === 'bulk') {
+                const bulkAction = args['bulkAction'] as BulkNoteAction | undefined;
+                if (!bulkAction || typeof bulkAction !== 'object' || typeof bulkAction.type !== 'string') {
+                    throw new Error('bulkAction object with type is required.');
+                }
+                const ids = (asStrArr(args['ids']) ?? []).slice(0, 200);
+                if (bulkAction.type === 'delete') guardDelete();
+                else guardWrite();
+                const res = deps.workspace.bulkNotes(ids, bulkAction);
+                return withIdempotency(res, bulkAction.type === 'delete' ? ['note', 'trash'] : ['note']);
+            }
             const id = asStr(args['id']) ?? '';
             const existing = deps.workspace.getNoteById(id);
             if (existing.locked) throw new Error('Note is Vault-locked and cannot be modified via MCP.');
@@ -458,309 +524,12 @@ export function executeMcpTool(
             }
             throw new Error(`Unsupported notes_write action: ${action}`);
         }
-        case 'tasks': {
-            const action = String(args['action']);
-            const pid = asStr(args['projectId']);
-            if (action === 'ready') {
-                deps.policy.assertAllowed(client, 'devledger:read', pid);
-                const summary = deps.workspace.dashboardSummary();
-                return summary.readyTasks.filter((t) => !pid || t.projectId === pid);
-            }
-            if (action === 'list') {
-                deps.policy.assertAllowed(client, 'devledger:read', pid);
-                return deps.workspace.listTasksPage({
-                    projectId: pid,
-                    limit: asNum(args['limit'], 20, 1, 50),
-                    includeCompleted: args['includeCompleted'] === true,
-                });
-            }
-            if (action === 'get') {
-                const t = deps.workspace.getTaskById(asStr(args['id']) ?? '');
-                if (t) deps.policy.assertAllowed(client, 'devledger:read', t.projectId);
-                return t;
-            }
-            if (action === 'create') {
-                if (!pid) throw new Error('projectId is required.');
-                guardWrite(pid);
-                const task = deps.workspace.createTask({
-                    projectId: pid,
-                    parentId: asStr(args['parentId']) ?? null,
-                    title: asStr(args['title']) ?? '',
-                    description: asStr(args['description']),
-                    priority: asStr(args['priority']) as TaskPriority | undefined,
-                    dueDate: args['dueDate'] === undefined ? undefined : (asStr(args['dueDate']) ?? null),
-                    estimateMinutes:
-                        typeof args['estimateMinutes'] === 'number' ? args['estimateMinutes'] : null,
-                });
-                return withIdempotency(task, ['task']);
-            }
-            const id = asStr(args['id']) ?? '';
-            const existing = deps.workspace.getTaskById(id);
-            if (!existing) throw new Error('Task not found.');
-            if (action === 'trash') {
-                guardDelete(existing.projectId);
-                deps.workspace.removeTask(id);
-                return withIdempotency({ trashed: true, id, recoverable: true }, ['task', 'trash']);
-            }
-            guardWrite(existing.projectId);
-            if (action === 'update') {
-                return withIdempotency(
-                    deps.workspace.updateTask(
-                        id,
-                        stripUndefined({
-                            title: asStr(args['title']),
-                            description: asStr(args['description']),
-                            status: asStr(args['status']) as TaskStatus | undefined,
-                            priority: asStr(args['priority']) as TaskPriority | undefined,
-                            dueDate:
-                                args['dueDate'] === undefined ? undefined : (asStr(args['dueDate']) ?? null),
-                            estimateMinutes:
-                                typeof args['estimateMinutes'] === 'number'
-                                    ? args['estimateMinutes']
-                                    : undefined,
-                        }),
-                    ),
-                    ['task'],
-                );
-            }
-            if (action === 'start_timer') {
-                return withIdempotency({ entryId: deps.workspace.startTimer(id) }, ['timer']);
-            }
-            if (action === 'stop_timer') {
-                return withIdempotency({ durationSeconds: deps.workspace.stopTimer(id) }, ['timer']);
-            }
-            if (action === 'log_time') {
-                const mins = asNum(args['durationMinutes'], 0, 1, 10_080);
-                const end = new Date();
-                const start = new Date(end.getTime() - mins * 60_000);
-                return withIdempotency(
-                    deps.operations.addManualTimeEntry(
-                        id,
-                        start.toISOString(),
-                        end.toISOString(),
-                        asStr(args['note']) ?? '',
-                    ),
-                    ['timer'],
-                );
-            }
-            throw new Error(`Unsupported tasks action: ${action}`);
-        }
-        case 'ops': {
-            const action = String(args['action']);
-            const ops = deps.operations;
-            if (action === 'list_blockers') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return ops.listBlockersPage({
-                    taskId: asStr(args['taskId']),
-                    limit: asNum(args['limit'], 20, 1, 50),
-                });
-            }
-            if (action === 'add_blocker') {
-                guardWrite();
-                return withIdempotency(
-                    ops.createBlocker(
-                        asStr(args['taskId']) ?? '',
-                        asStr(args['reason']) ?? '',
-                        asStr(args['waitingContactId']) ?? null,
-                        asStr(args['followUpAt']) ?? null,
-                    ),
-                    ['task'],
-                );
-            }
-            if (action === 'resolve_blocker') {
-                guardWrite();
-                return withIdempotency(
-                    ops.resolveBlocker(asStr(args['id']) ?? '', asStr(args['reason']) ?? ''),
-                    ['task'],
-                );
-            }
-            if (action === 'add_dependency') {
-                guardWrite();
-                ops.addDependency(asStr(args['taskId']) ?? '', asStr(args['dependsOnTaskId']) ?? '');
-                return withIdempotency({ added: true }, ['task']);
-            }
-            if (action === 'remove_dependency') {
-                guardWrite();
-                ops.removeDependency(asStr(args['taskId']) ?? '', asStr(args['dependsOnTaskId']) ?? '');
-                return withIdempotency({ removed: true }, ['task']);
-            }
-            if (action === 'create_link') {
-                guardWrite();
-                return withIdempotency(
-                    ops.createLink(
-                        asStr(args['sourceType']) as EntityType,
-                        asStr(args['sourceId']) ?? '',
-                        asStr(args['targetType']) as EntityType,
-                        asStr(args['targetId']) ?? '',
-                        asStr(args['relationship']) ?? 'related',
-                    ),
-                    ['link'],
-                );
-            }
-            if (action === 'list_links') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return ops.listLinksPage(
-                    asStr(args['sourceType']) as EntityType,
-                    asStr(args['sourceId']) ?? '',
-                    { limit: asNum(args['limit'], 20, 1, 50) },
-                );
-            }
-            if (action === 'remove_link') {
-                guardWrite();
-                ops.removeLink(asStr(args['id']) ?? '');
-                return withIdempotency({ removed: true }, ['link']);
-            }
-            if (action === 'list_tags') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return ops.listTagsPage({ limit: asNum(args['limit'], 50, 1, 50) });
-            }
-            if (action === 'create_tag') {
-                guardWrite();
-                return withIdempotency(
-                    ops.createTag(asStr(args['name']) ?? '', asStr(args['color']) ?? 'neutral'),
-                    ['tag'],
-                );
-            }
-            if (action === 'assign_tag') {
-                guardWrite();
-                ops.assignTag(
-                    asStr(args['targetType']) as EntityType,
-                    asStr(args['targetId']) ?? '',
-                    asStr(args['tagId']) ?? '',
-                );
-                return withIdempotency({ assigned: true }, ['tag']);
-            }
-            if (action === 'unassign_tag') {
-                guardWrite();
-                ops.unassignTag(
-                    asStr(args['targetType']) as EntityType,
-                    asStr(args['targetId']) ?? '',
-                    asStr(args['tagId']) ?? '',
-                );
-                return withIdempotency({ unassigned: true }, ['tag']);
-            }
-            if (action === 'list_reminders') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return ops.listRemindersPage({ limit: asNum(args['limit'], 20, 1, 50) });
-            }
-            if (action === 'create_reminder') {
-                guardWrite();
-                return withIdempotency(
-                    ops.createReminder(
-                        asStr(args['targetType']) as 'task' | 'project' | 'contact' | 'note',
-                        asStr(args['targetId']) ?? '',
-                        asStr(args['dueAt']) ?? '',
-                        asStr(args['message']) ?? '',
-                    ),
-                    ['settings'],
-                );
-            }
-            if (action === 'list_activity') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return ops.listActivityPage({ limit: asNum(args['limit'], 20, 1, 50) });
-            }
-            if (action === 'list_templates') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return deps.workspace.listNoteTemplates();
-            }
-            throw new Error(`Unsupported ops action: ${action}`);
-        }
-        case 'contacts_docs': {
-            const action = String(args['action']);
-            if (action === 'list_contacts') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return deps.workspace.listContactsPage({
-                    projectId: args['projectId'] === null ? null : asStr(args['projectId']),
-                    limit: asNum(args['limit'], 20, 1, 50),
-                });
-            }
-            if (action === 'create_contact') {
-                guardWrite(asStr(args['projectId']));
-                return withIdempotency(
-                    deps.workspace.createContact({
-                        name: asStr(args['name']) ?? '',
-                        role: asStr(args['role']),
-                        company: asStr(args['company']),
-                        email: asStr(args['email']),
-                        notes: asStr(args['notes']),
-                        projectId: asStr(args['projectId']) ?? null,
-                    }),
-                    ['contact'],
-                );
-            }
-            if (action === 'update_contact') {
-                guardWrite();
-                return withIdempotency(
-                    deps.workspace.updateContact(
-                        asStr(args['id']) ?? '',
-                        stripUndefined({
-                            name: asStr(args['name']),
-                            role: asStr(args['role']),
-                            company: asStr(args['company']),
-                            email: asStr(args['email']),
-                            notes: asStr(args['notes']),
-                        }),
-                    ),
-                    ['contact'],
-                );
-            }
-            if (action === 'trash_contact') {
-                guardDelete();
-                deps.workspace.removeContact(asStr(args['id']) ?? '');
-                return withIdempotency({ trashed: true, recoverable: true }, ['contact', 'trash']);
-            }
-            if (action === 'list_docs') {
-                deps.policy.assertAllowed(client, 'devledger:read', asStr(args['projectId']));
-                const rows = deps.db
-                    .prepare(
-                        `SELECT id, project_id, title, original_name, extension, status, size_bytes, created_at
-                         FROM documents WHERE deleted_at IS NULL AND is_encrypted = 0
-                           AND (? IS NULL OR project_id = ?)
-                         ORDER BY updated_at DESC LIMIT ?`,
-                    )
-                    .all(
-                        asStr(args['projectId']) ?? null,
-                        asStr(args['projectId']) ?? null,
-                        asNum(args['limit'], 20, 1, 50),
-                    );
-                return rows;
-            }
-            if (action === 'read_doc_chunk') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                const offset = asNum(args['offset'], 0, 0, 10_000_000);
-                const maxChars = asNum(args['maxChars'], 8_000, 500, 16_000);
-                const doc = deps.db
-                    .prepare(
-                        `SELECT id, project_id, title, length(extracted_text) AS total_length,
-                                substr(extracted_text, ?, ?) AS text_slice, is_encrypted
-                         FROM documents WHERE id = ? AND deleted_at IS NULL`,
-                    )
-                    .get(offset + 1, maxChars, asStr(args['id']) ?? '') as
-                    | {
-                          id: string;
-                          project_id: string | null;
-                          title: string;
-                          total_length: number;
-                          text_slice: string;
-                          is_encrypted: number;
-                      }
-                    | undefined;
-                if (!doc) throw new Error('Document not found.');
-                if (doc.is_encrypted)
-                    throw new Error('Document is Vault-encrypted and inaccessible via MCP.');
-                deps.policy.assertAllowed(client, 'devledger:read', doc.project_id);
-                const totalLength = Number(doc.total_length ?? 0);
-                return {
-                    id: doc.id,
-                    title: doc.title,
-                    offset,
-                    totalLength,
-                    text: String(doc.text_slice ?? ''),
-                    nextOffset: offset + maxChars < totalLength ? offset + maxChars : null,
-                };
-            }
-            throw new Error(`Unsupported contacts_docs action: ${action}`);
-        }
+        case 'tasks':
+            return executeTasksTool(deps, client, args, helpers);
+        case 'ops':
+            return executeOpsTool(deps, client, args, helpers);
+        case 'contacts_docs':
+            return executeContactsDocsTool(deps, client, args, helpers);
         case 'secrets_meta': {
             deps.policy.assertAllowed(client, 'devledger:read');
             if (client.secretMode === 'none') {
@@ -779,17 +548,77 @@ export function executeMcpTool(
                     .all(pid, pid);
             }
             const secretId = asStr(args['secretBlockId']) ?? '';
+            if (!secretId) throw new Error('secretBlockId is required.');
+            const meta = deps.db
+                .prepare(
+                    `SELECT s.id, s.label, s.kind, n.project_id, n.locked
+                     FROM note_secret_blocks s JOIN notes n ON n.id = s.note_id
+                     WHERE s.id = ? AND s.deleted_at IS NULL AND n.deleted_at IS NULL`,
+                )
+                .get(secretId) as
+                | { id: string; label: string; kind: string; project_id: string | null; locked: number }
+                | undefined;
+            if (!meta) throw new Error('Secret block not found.');
+            if (meta.locked) throw new Error('Secret block belongs to a Vault-locked note.');
+            deps.policy.assertAllowed(client, 'devledger:read', meta.project_id);
+
+            const existingApproval = deps.policy.findActiveApprovalForSecret(client.id, secretId);
+            if (existingApproval?.status === 'pending') {
+                return {
+                    status: 'approval_required',
+                    approvalId: existingApproval.id,
+                    deduplicated: true,
+                    message:
+                        'Approval is already pending in DevLedger → Settings → MCP. Approve it there, then retry to fetch redacted variable names only (values are never exposed).',
+                };
+            }
+            if (existingApproval?.status === 'approved') {
+                if (!deps.secretBlocks) {
+                    throw new Error('Secret block service is unavailable.');
+                }
+                let plaintext = '';
+                try {
+                    const revealed = deps.secretBlocks.reveal(secretId);
+                    plaintext = revealed.plaintext;
+                } catch (err) {
+                    const msg = err instanceof Error ? err.message : '';
+                    if (/locked|unlock/i.test(msg)) {
+                        return {
+                            status: 'vault_locked',
+                            approvalId: existingApproval.id,
+                            message:
+                                'Approved, but the DevLedger Vault is locked. Unlock Vault locally and retry to read redacted variable names only.',
+                        };
+                    }
+                    throw new Error('Could not read secret block metadata.');
+                }
+                const keys = meta.kind === 'env' ? extractStrictEnvKeys(plaintext) : [];
+                return {
+                    status: 'approved_redacted_keys',
+                    approvalId: existingApproval.id,
+                    secretBlockId: secretId,
+                    label: meta.label,
+                    kind: meta.kind,
+                    keys,
+                    redactedEnvExample: keys.map((k) => `${k}=`).join('\n'),
+                    note:
+                        meta.kind === 'env'
+                            ? 'Secret values and comments are never returned over MCP — only variable names.'
+                            : 'Only .env secret blocks expose redacted variable names; raw secret values are never returned over MCP.',
+                };
+            }
+            const approvalReason = asStr(args['reason']);
             const approval = deps.policy.createApprovalRequest(
                 client.id,
                 'secrets_meta:request_reveal',
-                `Reveal Vault secret block ${secretId}: ${asStr(args['reason']) ?? 'requested by LLM'}`,
-                { secretBlockId: secretId, envExampleHelper: envToExample('KEY=value') },
+                `Share redacted variable names (no values) for Vault secret block “${meta.label}” (${secretId}): ${approvalReason ?? 'requested by LLM'}`,
+                { secretBlockId: secretId, mode: 'redacted_keys_only', reason: approvalReason ?? null },
             );
             return {
                 status: 'approval_required',
                 approvalId: approval.id,
                 message:
-                    'Secret plaintext is never returned automatically. Approve this request in DevLedger → Settings → AI & MCP.',
+                    'Approve this request in DevLedger → Settings → MCP, then call request_reveal again to receive redacted .env variable names only (values are never exposed).',
             };
         }
         case 'auto_capture': {
@@ -803,40 +632,8 @@ export function executeMcpTool(
             );
             return withIdempotency(res, ['note', 'task', 'tag', 'link']);
         }
-        case 'trash': {
-            const action = String(args['action']);
-            if (action === 'list') {
-                deps.policy.assertAllowed(client, 'devledger:read');
-                return listTrashPage(deps.db, { limit: asNum(args['limit'], 20, 1, 50) });
-            }
-            if (action === 'restore') {
-                guardWrite();
-                restoreFromTrash(
-                    deps.db,
-                    asStr(args['entityType']) as EntityType,
-                    asStr(args['entityId']) ?? '',
-                    asStr(args['targetProjectId']) ?? null,
-                );
-                return withIdempotency({ restored: true }, ['trash', 'note', 'task', 'project', 'contact']);
-            }
-            if (action === 'request_purge') {
-                const entityType = asStr(args['entityType']) as EntityType;
-                const entityId = asStr(args['entityId']) ?? '';
-                const approval = deps.policy.createApprovalRequest(
-                    client.id,
-                    'trash:purge',
-                    `Permanently purge ${entityType} ${entityId} from Trash`,
-                    { entityType, entityId },
-                );
-                return {
-                    status: 'approval_required',
-                    approvalId: approval.id,
-                    message:
-                        'Permanent deletion always requires human approval in DevLedger → Settings → AI & MCP.',
-                };
-            }
-            throw new Error(`Unsupported trash action: ${action}`);
-        }
+        case 'trash':
+            return executeTrashTool(deps, client, args, helpers);
         default:
             throw new Error(`Unknown MCP tool: ${toolName}`);
     }

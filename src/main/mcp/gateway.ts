@@ -7,6 +7,11 @@ import type {
     McpPendingApprovalRecord,
     WorkspaceMutationTopic,
 } from '../../shared/contracts.js';
+import type { DocumentStorageService } from '../services/storage.ts';
+import type { NotificationInboxService } from '../services/notification-inbox.ts';
+import type { OllamaService } from '../services/ollama.ts';
+import type { SecretBlockService } from '../services/secret-blocks.ts';
+import type { BackgroundJobRunner } from '../services/background-job-runner.ts';
 import { readAppSettingJson, writeAppSetting } from '../services/app-settings-store.ts';
 import { WorkspaceService } from '../services/workspace.ts';
 import { WorkspaceOperationsService } from '../services/operations.ts';
@@ -15,6 +20,15 @@ import { computeToolSchemaHash, type McpRuntimeDeps } from './tools.ts';
 import { McpHttpTransport } from './transport-http.ts';
 
 const DEFAULT_MCP_HTTP_PORT = 43821;
+
+export interface McpOptionalServices {
+    documents?: DocumentStorageService | undefined;
+    notifications?: NotificationInboxService | undefined;
+    jobs?: BackgroundJobRunner | undefined;
+    ollama?: OllamaService | undefined;
+    secretBlocks?: SecretBlockService | undefined;
+    onRemindersChanged?: (() => void) | undefined;
+}
 
 /** Main-process façade coordinating MCP clients, permissions, approvals, and optional loopback HTTP server. */
 export class McpGatewayService {
@@ -28,11 +42,12 @@ export class McpGatewayService {
         workspace: WorkspaceService,
         operations: WorkspaceOperationsService,
         onMutated?: (topics: WorkspaceMutationTopic[]) => void,
+        services: McpOptionalServices = {},
     ) {
         this.db = db;
         this.policy = new McpPolicyService(db);
         this.policy.pruneExpired();
-        this.deps = { db, workspace, operations, policy: this.policy, onMutated };
+        this.deps = { db, workspace, operations, policy: this.policy, ...services, onMutated };
         this.http = new McpHttpTransport(this.deps);
     }
 

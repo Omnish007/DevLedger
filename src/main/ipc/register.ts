@@ -56,9 +56,22 @@ export function registerIpcHandlers(dependencies: IpcDependencies): {
     const ollama = new OllamaService(dependencies.db);
     const projectExports = new ProjectExportService(dependencies.db, dependencies.dataDirectory);
     const projectImports = new ProjectImportService(dependencies.db, dependencies.dataDirectory);
-    const mcp = new McpGatewayService(dependencies.db, workspace, operations, (topics) => {
-        dependencies.onWorkspaceMutated?.(topics);
-    });
+    const mcp = new McpGatewayService(
+        dependencies.db,
+        workspace,
+        operations,
+        (topics) => {
+            dependencies.onWorkspaceMutated?.(topics);
+        },
+        {
+            documents,
+            notifications,
+            jobs,
+            ollama,
+            secretBlocks,
+            onRemindersChanged: dependencies.onRemindersChanged,
+        },
+    );
     void mcp.restoreHttpIfEnabled();
 
     jobs.register('semantic.index', async (_payload, context) =>

@@ -72,6 +72,11 @@ export interface McpPendingApprovalRecord {
     clientName: string;
     toolName: string;
     actionSummary: string;
+    actionLabel?: string | undefined;
+    targetLabel?: string | undefined;
+    noteTitle?: string | undefined;
+    projectName?: string | undefined;
+    reason?: string | undefined;
     payloadPreview: string;
     status: 'pending' | 'approved' | 'denied' | 'expired';
     createdAt: string;

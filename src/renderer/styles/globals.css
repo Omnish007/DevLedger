@@ -192,7 +192,7 @@
         color: var(--foreground);
     }
     .page-overview {
-        max-width: 1380px;
+        max-width: 1460px;
     }
     .page-projects,
     .page-tasks,
@@ -201,11 +201,11 @@
         max-width: 1460px;
     }
     .page-search {
-        max-width: 1080px;
+        max-width: 1460px;
     }
     .page-settings,
     .page-trash {
-        max-width: 1120px;
+        max-width: 1460px;
     }
 
     .workspace-page-header {

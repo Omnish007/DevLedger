@@ -7,7 +7,7 @@ export function RouteFallback() {
         <div
             role="status"
             aria-label="Loading workspace view"
-            className="mx-auto w-full max-w-[1120px] space-y-5 py-2"
+            className="mx-auto w-full max-w-[1460px] space-y-5 py-2"
         >
             <div className="flex items-center justify-between gap-4 border-b border-border/70 pb-4">
                 <div className="space-y-2">

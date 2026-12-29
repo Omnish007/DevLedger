@@ -289,6 +289,148 @@ export class McpPolicyService {
         };
     }
 
+    findActiveApprovalForSecret(
+        clientId: string,
+        secretBlockId: string,
+    ): { id: string; status: 'pending' | 'approved' } | null {
+        const rows = this.db
+            .prepare(
+                `SELECT id, status, payload_json FROM mcp_pending_approvals
+                 WHERE client_id = ? AND tool_name = 'secrets_meta:request_reveal'
+                   AND status IN ('pending', 'approved')
+                 ORDER BY created_at DESC LIMIT 50`,
+            )
+            .all(clientId) as Array<{ id: string; status: 'pending' | 'approved'; payload_json: string }>;
+        for (const row of rows) {
+            try {
+                const payload = JSON.parse(row.payload_json) as { secretBlockId?: unknown };
+                if (payload.secretBlockId === secretBlockId) {
+                    return { id: row.id, status: row.status };
+                }
+            } catch {
+                /* Skip malformed approval payload. */
+            }
+        }
+        return null;
+    }
+
+    private mapApprovalRow(row: Record<string, unknown>): McpPendingApprovalRecord {
+        const toolName = String(row['tool_name']);
+        const actionSummary = String(row['action_summary']);
+        const rawPayload = String(row['payload_json'] ?? '{}');
+        let payload: Record<string, unknown> = {};
+        try {
+            payload = JSON.parse(rawPayload) as Record<string, unknown>;
+        } catch {
+            payload = {};
+        }
+
+        let actionLabel: string | undefined;
+        let targetLabel: string | undefined;
+        let noteTitle: string | undefined;
+        let projectName: string | undefined;
+        let reason: string | undefined =
+            typeof payload['reason'] === 'string' && payload['reason'].trim()
+                ? payload['reason'].trim()
+                : undefined;
+
+        if (toolName === 'secrets_meta:request_reveal') {
+            const secretId = typeof payload['secretBlockId'] === 'string' ? payload['secretBlockId'] : '';
+            if (!reason) {
+                const colonIdx = actionSummary.indexOf('): ');
+                const fallbackIdx = colonIdx === -1 ? actionSummary.indexOf(': ') : colonIdx + 1;
+                if (fallbackIdx !== -1) {
+                    const extracted = actionSummary.slice(fallbackIdx + 2).trim();
+                    if (extracted && extracted !== 'requested by LLM') reason = extracted;
+                }
+            }
+            const meta = secretId
+                ? (this.db
+                      .prepare(
+                          `SELECT s.label, s.kind, n.title AS note_title, n.locked AS note_locked, p.name AS project_name
+                           FROM note_secret_blocks s
+                           JOIN notes n ON n.id = s.note_id
+                           LEFT JOIN projects p ON p.id = n.project_id
+                           WHERE s.id = ?`,
+                      )
+                      .get(secretId) as
+                      | {
+                            label: string;
+                            kind: string;
+                            note_title: string;
+                            note_locked: number;
+                            project_name: string | null;
+                        }
+                      | undefined)
+                : undefined;
+            if (meta) {
+                actionLabel =
+                    meta.kind === 'env'
+                        ? 'Share redacted .env variable names (no values)'
+                        : 'Secret block access request';
+                targetLabel = `${meta.label} (${meta.kind})`;
+                noteTitle = meta.note_locked ? 'Locked note' : meta.note_title || 'Untitled note';
+                projectName = meta.project_name ?? undefined;
+            } else {
+                actionLabel = 'Share redacted .env variable names (no values)';
+                if (secretId) targetLabel = `Secret block ${secretId.slice(0, 8)}…`;
+            }
+        } else if (toolName === 'trash:purge') {
+            actionLabel = 'Permanently delete from Trash';
+            const entityType = typeof payload['entityType'] === 'string' ? payload['entityType'] : '';
+            const entityId = typeof payload['entityId'] === 'string' ? payload['entityId'] : '';
+            if (entityType && entityId) {
+                const tableMap: Record<
+                    string,
+                    { table: string; col: string; hasProject: boolean; hasLocked: boolean }
+                > = {
+                    note: { table: 'notes', col: 'title', hasProject: true, hasLocked: true },
+                    task: { table: 'tasks', col: 'title', hasProject: true, hasLocked: false },
+                    document: { table: 'documents', col: 'title', hasProject: true, hasLocked: false },
+                    project: { table: 'projects', col: 'name', hasProject: false, hasLocked: false },
+                    contact: { table: 'contacts', col: 'name', hasProject: false, hasLocked: false },
+                };
+                const spec = tableMap[entityType];
+                if (spec) {
+                    const select = spec.hasProject
+                        ? `SELECT e.${spec.col} AS label, ${spec.hasLocked ? 'e.locked' : '0'} AS locked, p.name AS project_name
+                           FROM ${spec.table} e LEFT JOIN projects p ON p.id = e.project_id WHERE e.id = ?`
+                        : `SELECT ${spec.col} AS label, 0 AS locked, NULL AS project_name FROM ${spec.table} WHERE id = ?`;
+                    const rec = this.db.prepare(select).get(entityId) as
+                        { label: string; locked: number; project_name: string | null } | undefined;
+                    if (rec) {
+                        const title = rec.locked ? 'Locked note' : rec.label || `Untitled ${entityType}`;
+                        targetLabel = `${entityType}: ${title}`;
+                        if (entityType === 'note') noteTitle = title;
+                        projectName = rec.project_name ?? undefined;
+                    } else {
+                        targetLabel = `${entityType} (${entityId.slice(0, 8)}…)`;
+                    }
+                }
+            }
+        } else if (toolName === 'trash:empty') {
+            actionLabel = 'Permanently empty Trash';
+            targetLabel = 'All trashed items';
+        }
+
+        return {
+            id: String(row['id']),
+            clientId: String(row['client_id']),
+            clientName: String(row['client_name'] ?? 'MCP client'),
+            toolName,
+            actionSummary,
+            actionLabel,
+            targetLabel,
+            noteTitle,
+            projectName,
+            reason,
+            payloadPreview: rawPayload.slice(0, 400),
+            status: row['status'] as McpPendingApprovalRecord['status'],
+            createdAt: String(row['created_at']),
+            resolvedAt: row['resolved_at'] ? String(row['resolved_at']) : null,
+        };
+    }
+
     listPendingApprovals(): McpPendingApprovalRecord[] {
         const rows = this.db
             .prepare(
@@ -297,17 +439,7 @@ export class McpPolicyService {
                  WHERE a.status = 'pending' ORDER BY a.created_at DESC LIMIT 50`,
             )
             .all() as Array<Record<string, unknown>>;
-        return rows.map((row) => ({
-            id: String(row['id']),
-            clientId: String(row['client_id']),
-            clientName: String(row['client_name'] ?? 'MCP client'),
-            toolName: String(row['tool_name']),
-            actionSummary: String(row['action_summary']),
-            payloadPreview: String(row['payload_json'] ?? '{}').slice(0, 400),
-            status: row['status'] as McpPendingApprovalRecord['status'],
-            createdAt: String(row['created_at']),
-            resolvedAt: row['resolved_at'] ? String(row['resolved_at']) : null,
-        }));
+        return rows.map((row) => this.mapApprovalRow(row));
     }
 
     resolveApproval(id: string, decision: 'approved' | 'denied'): McpPendingApprovalRecord {
@@ -324,16 +456,6 @@ export class McpPolicyService {
                  LEFT JOIN mcp_clients c ON c.id = a.client_id WHERE a.id = ?`,
             )
             .get(id) as Record<string, unknown>;
-        return {
-            id: String(row['id']),
-            clientId: String(row['client_id']),
-            clientName: String(row['client_name'] ?? 'MCP client'),
-            toolName: String(row['tool_name']),
-            actionSummary: String(row['action_summary']),
-            payloadPreview: String(row['payload_json'] ?? '{}').slice(0, 400),
-            status: row['status'] as McpPendingApprovalRecord['status'],
-            createdAt: String(row['created_at']),
-            resolvedAt: row['resolved_at'] ? String(row['resolved_at']) : null,
-        };
+        return this.mapApprovalRow(row);
     }
 }

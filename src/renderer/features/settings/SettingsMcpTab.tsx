@@ -18,6 +18,18 @@ interface SettingsMcpTabProps {
     onError: (message: string) => void;
 }
 
+const approvalTimeFormatter = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+});
+
+function formatApprovalTime(iso: string): string {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? iso : approvalTimeFormatter.format(date);
+}
+
 /**
  * Calm macOS/Linear-style MCP Gateway settings using grouped hairline rows
  * and single status dots — matching Offline AI for effortless scanning.
@@ -131,7 +143,8 @@ export function SettingsMcpTab({ onMessage, onError }: SettingsMcpTabProps) {
                                 </span>
                             </div>
                             <p className="settings-row-desc">
-                                Uses your existing ChatGPT, Claude, Cursor, or Antigravity subscription — no extra AI engine runs locally.
+                                Uses your existing ChatGPT, Claude, Cursor, or Antigravity subscription — no
+                                extra AI engine runs locally.
                             </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -268,7 +281,8 @@ export function SettingsMcpTab({ onMessage, onError }: SettingsMcpTabProps) {
                                     <div className="flex items-center gap-2">
                                         <p className="settings-row-title">{c.name}</p>
                                         <span className="text-[11px] text-muted-foreground">
-                                            {c.transport} · {c.scopes.length} scope{c.scopes.length > 1 ? 's' : ''}
+                                            {c.transport} · {c.scopes.length} scope
+                                            {c.scopes.length > 1 ? 's' : ''}
                                         </span>
                                     </div>
                                     <p className="settings-row-desc font-mono text-[11px]">
@@ -295,18 +309,41 @@ export function SettingsMcpTab({ onMessage, onError }: SettingsMcpTabProps) {
                     <p className="settings-group-label">Pending approvals ({approvals.length})</p>
                     <div className="settings-group">
                         {approvals.map((item) => (
-                            <div key={item.id} className="settings-row">
-                                <div className="min-w-0 flex-1 space-y-0.5">
-                                    <p className="settings-row-title">{item.actionSummary}</p>
-                                    <p className="settings-row-desc">Requested by {item.clientName}</p>
+                            <div key={item.id} className="settings-row items-start">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                    <p className="settings-row-title">
+                                        {item.actionLabel ?? item.actionSummary}
+                                    </p>
+                                    {(item.targetLabel || item.noteTitle || item.projectName) && (
+                                        <p className="settings-row-desc text-foreground/85">
+                                            {[
+                                                item.targetLabel ? `Target: ${item.targetLabel}` : null,
+                                                item.noteTitle &&
+                                                item.targetLabel !== `note: ${item.noteTitle}`
+                                                    ? `Note: ${item.noteTitle}`
+                                                    : null,
+                                                item.projectName ? `Project: ${item.projectName}` : null,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' · ')}
+                                        </p>
+                                    )}
+                                    {item.reason && (
+                                        <p className="settings-row-desc">Reason: {item.reason}</p>
+                                    )}
+                                    <p className="settings-row-desc tabular-nums" title={item.createdAt}>
+                                        Requested by {item.clientName} · {formatApprovalTime(item.createdAt)}
+                                    </p>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex shrink-0 items-center gap-2 pt-0.5">
                                     <Button
                                         size="sm"
                                         variant="outline"
                                         className="h-7.5 px-2.5 text-xs"
                                         onClick={() =>
-                                            void window.devLedger.mcp.resolveApproval(item.id, 'denied').then(refresh)
+                                            void window.devLedger.mcp
+                                                .resolveApproval(item.id, 'denied')
+                                                .then(refresh)
                                         }
                                     >
                                         Deny
@@ -315,7 +352,9 @@ export function SettingsMcpTab({ onMessage, onError }: SettingsMcpTabProps) {
                                         size="sm"
                                         className="h-7.5 px-2.5 text-xs"
                                         onClick={() =>
-                                            void window.devLedger.mcp.resolveApproval(item.id, 'approved').then(refresh)
+                                            void window.devLedger.mcp
+                                                .resolveApproval(item.id, 'approved')
+                                                .then(refresh)
                                         }
                                     >
                                         Approve

@@ -208,7 +208,7 @@ export function SearchPage({ onSearch, onHybridSearch, onOpenResult, onAiStatus,
 
     return (
         <div className="workspace-page page-search mx-auto">
-            <div className="mx-auto max-w-[820px] space-y-5">
+            <div className="space-y-5">
                 <PageHeader
                     title="Search"
                     description={

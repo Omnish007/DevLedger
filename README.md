@@ -16,6 +16,7 @@ DevLedger keeps its primary workspace data on the user's computer. Its core proj
 - [Product scope](#product-scope)
 - [Feature overview](#feature-overview)
 - [Search and optional local AI](#search-and-optional-local-ai)
+- [MCP gateway (connect AI assistants)](#mcp-gateway-connect-ai-assistants)
 - [Privacy, security and data protection](#privacy-security-and-data-protection)
 - [Backup, restore and portability](#backup-restore-and-portability)
 - [User interface and productivity](#user-interface-and-productivity)
@@ -26,6 +27,7 @@ DevLedger keeps its primary workspace data on the user's computer. Its core proj
 - [Project structure](#project-structure)
 - [Local data and Northstar migration](#local-data-and-northstar-migration)
 - [Verification and release readiness](#verification-and-release-readiness)
+- [Recent updates (2026-12-29)](#recent-updates-2026-12-29)
 - [Known limitations](#known-limitations)
 - [Documentation](#documentation)
 - [License](#license)
@@ -77,13 +79,12 @@ Project archive import remaps record identifiers so the imported work is indepen
 
 ### 3. Notes and technical knowledge
 
-- Write and organize project notes in a rich-text editor powered by TipTap.
-- Save edits automatically and maintain note version history for ordinary notes.
-- Format content with headings, bold, italic, bulleted and numbered lists, checklists, block quotes and tables.
-- Insert smart date references and mention existing contacts inline.
-- Import and export Markdown files.
-- Associate notes with projects, tags and linked workspace records.
-- Browse related records and backlinks to keep decisions connected to the work they describe.
+- Organize notes in a default Explorer tree (with folders, pinning, drag-and-drop moves, Vault section, and archived view) or toggle to the virtualized flat list.
+- Write and edit in a rich-text TipTap editor with debounced autosave, version history, callouts, syntax-highlighted code blocks, Mermaid diagrams, smart date references, and `@` entity/contact mentions.
+- Streamlined header & toolbar: primary formatting, table, and date controls stay visible on the toolbar, while secondary actions (`Pin/Unpin`, `Version history`, `To task`, `Insert secret block`, `Import MD`, `Export MD`, `Export unlocked` when secret blocks are present, `Inline @ shortcuts` dialog, `Lock note` / `Remove lock`, and `Delete note`) live inside the **Note actions** (`•••`) menu.
+- Enhanced tables with aligned resize handles, row/column selection, multi-cell drag selection, hover previews for overflowing inactive cells, and automatic scroll reset on collapse.
+- Formatted clipboard copy (`Ctrl/Cmd+C` and `Ctrl/Cmd+X`) writes clean GFM Markdown to `text/plain` (stripping internal URI schemes and masking encrypted secret blocks) while keeping semantic `text/html` for rich-text apps and lossless internal paste.
+- Inline encrypted **Secret Blocks** and a status-bar plaintext secret-leak guard.
 - Protect sensitive notes in the encrypted vault; protected notes are excluded from ordinary full-text and semantic search while locked.
 
 The Markdown editor integration uses the TipTap Markdown extension, which is identified upstream as beta. Validate imports/exports with representative documents before using them as the only copy of critical knowledge.
@@ -159,7 +160,7 @@ Job records support progress/status tracking, cancellation and lease/recovery be
 
 ### Search works without AI
 
-DevLedger uses SQLite FTS5 for ordinary workspace search. Search covers projects, notes, tasks, contacts and successfully indexed documents. Results can be scoped to a project and refined with the supported query operators below.
+DevLedger uses SQLite FTS5 (v2 with trigram substring fallback) for ordinary workspace search. Search covers projects, notes, tasks, contacts and successfully indexed documents, and automatically repairs derived FTS5 index checksum corruption on normal startup when foreign-key integrity is clean (without touching Vault-locked or encrypted records). Results can be scoped to a project and refined with the supported query operators below.
 
 | Operator | Example | Meaning |
 |---|---|---|
@@ -191,6 +192,88 @@ Unknown operators remain part of the text query. Dates must use the valid `YYYY-
 - AI is not required for ordinary search, project management, note-taking or task management.
 
 Live Ollama model quality, prompt-injection resilience, relevance and latency have not been verified with real models in this checkpoint.
+
+## MCP gateway (connect AI assistants)
+
+DevLedger includes a built-in, opt-in **Model Context Protocol (MCP)** gateway so external AI assistants can query and work with your local workspace without running a separate local AI model.
+
+- **Local Streamable HTTP endpoint:** `http://127.0.0.1:43821/mcp` (health check at `/health`, RFC 9728 metadata at `/.well-known/oauth-protected-resource`).
+- **Auto-start across restarts:** Once you click **Enable HTTP** in **Settings → MCP**, DevLedger persists `mcp.httpEnabled` and `mcp.httpPort` in `app_settings` and automatically restarts the endpoint on subsequent launches. Clicking **Stop HTTP** keeps it off on restart.
+- **Scoped access & Vault safety:** Create **Remote HTTP** (or **Local stdio**) tokens (`dl_mcp_...`) in **Settings → MCP** with `Read-only`, `Read + write`, or `Full (+ soft-delete)` presets. Locked notes and encrypted secret values are never exposed (secret blocks default to `meta_only`).
+- **Exposed tools (13):** `workspace_pulse`, `work_digest`, `search`, `projects`, `folders`, `notes_read`, `notes_write`, `tasks`, `ops`, `contacts_docs`, `secrets_meta`, `auto_capture`, `trash`.
+
+### Quick setup
+
+1. Open **DevLedger → Settings → MCP**, click **Enable HTTP**, create a **Remote HTTP** client, and copy the one-time `dl_mcp_...` token.
+2. Connect your client:
+
+**Antigravity (`~/.gemini/antigravity/mcp_config.json`)**
+
+```json
+{
+  "mcpServers": {
+    "devledger": {
+      "url": "http://127.0.0.1:43821/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-dl_mcp-token>"
+      }
+    }
+  }
+}
+```
+
+**Gemini CLI (`~/.gemini/settings.json`)**
+
+```json
+{
+  "mcpServers": {
+    "devledger": {
+      "httpUrl": "http://127.0.0.1:43821/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-dl_mcp-token>"
+      }
+    }
+  }
+}
+```
+
+**Remote HTTPS clients (via ngrok v3)**
+
+If a web client requires an `https://` endpoint and does not support custom Bearer headers (for example, when leaving OAuth fields blank), expose port `43821` with an ngrok v3 `traffic_policy` header rule in `ngrok.yml`:
+
+```yaml
+version: "3"
+tunnels:
+  devledger-mcp:
+    proto: http
+    addr: 43821
+    traffic_policy:
+      on_http_request:
+        - actions:
+            - type: add-headers
+              config:
+                headers:
+                  Authorization: "Bearer <your-dl_mcp-token>"
+```
+
+Run `ngrok start devledger-mcp` (and add a reserved `domain:` if you have a free static domain available) and point the client to `https://<your-domain>/mcp`.
+
+> [!NOTE]
+> Anyone who knows an active ngrok URL with injected `Authorization` headers can invoke `/mcp` while the tunnel is running. Prefer a **Read-only** token for public tunnels and revoke/rotate it anytime in **Settings → MCP**.
+
+### Verify the connection
+
+```bash
+# Local health check
+curl -sS http://127.0.0.1:43821/health
+
+# Public tool discovery check (no Authorization header needed if ngrok injects it)
+curl -sS -X POST https://<your-domain>/mcp \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+---
 
 ## Privacy, security and data protection
 
@@ -508,6 +591,19 @@ These results are source-level checks. They are not proof that a packaged Electr
 | Platform installers | Linux, Windows and macOS package targets are configured but installers have not been built/smoke-tested |
 
 The npm registry failure was environmental; it does not mean dependency installation is impossible in every environment. Run the release gates in a network-enabled clean environment, generate and commit a real lockfile, then test the packaged app on each target platform.
+
+## Recent updates (2026-12-29)
+
+Today's commits landed MCP integration, Notes editor refinements, and a full backend/frontend performance pass:
+
+- **`8bae1a2` — MCP integration, FTS5 v2 search & Notes improvements:** Added the MCP gateway (`src/main/mcp/*`, **Settings → MCP**), Notes Explorer tree with folders/pinning/Trash manager, plaintext secret-leak scanner, FTS5 v2 trigram fallback with automatic startup self-repair for derived FTS5 checksum mismatches, formatted GFM Markdown clipboard copy with secret masking, and table hover previews + multi-cell drag selection fixes.
+- **`e6ede5a` — Note editor header redesign:** Removed the floating text-selection **Convert to task** popup (`NoteSelectionTaskMenu`), moved secondary actions into the **Note actions (`•••`)** dropdown in `NoteEditorHeader`, and streamlined `NoteEditorToolbar` to core formatting, table, and date controls.
+- **`3e96b42` — Performance overhaul & MCP HTTP auto-start:**
+  - **Startup bundle (−53% initial JS preload):** Fixed Vite/Rolldown `manualChunks` so `@tiptap`, `prosemirror`, `lowlight`, and `highlight.js` lazy-load with `NotesPage` instead of preloading at startup (initial modulepreload dropped from ~2,698 kB to ~1,271 kB).
+  - **Backend:** Replaced O(N²) `backfillNoteSearchFields` startup scan, added a 16 MB SQLite `cache_size`, gated idle background-job polls behind read-only `hasQueuedBackgroundJob()`, eliminated O(N²) FTS5 rebuild and semantic clear deletes, deferred note search hydration until after RRF pagination, batched trash/mention/notification/MCP queries, added SQL `LIMIT` + fast ISO sorting in the project knowledge graph, wrapped blocker/dependency mutations in `BEGIN IMMEDIATE` transactions, cached MCP token statements + throttled `last_used_at` writes (30s), dropped redundant `quick_check` before `integrity_check`, and persisted `mcp.httpEnabled` / `mcp.httpPort` for zero-click restart auto-start.
+  - **Frontend:** Decoupled keystroke updates from full `NotesPage` re-renders via `useNoteAutosave` (280 ms status-bar / 700 ms autosave debounce), scoped table overlay listeners with batched read/write layout measurement and `rAF` drag throttling, isolated the 1-second timer tick inside `TaskActiveTimerBanner`, added `rAF` + bounds-guarded `VirtualList` scrolling, memoized `useMultiSelect` / `NoteListCard` / `projectNames` / `projectCounts` / `SecretBlockVaultContext`, and reduced idle polling/IPC churn.
+
+Latest checks run on this workspace: `check:size` (356 files ≤ 900 lines), `check:source`, `check:strip`, `typecheck`, `test:unit` (**177/177 passed**), `test:integration` (**96/96 passed**), and `electron-vite build` passed.
 
 ## Known limitations
 
