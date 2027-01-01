@@ -57,10 +57,15 @@ export function ProjectCard({
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
                         <span className="inline-flex shrink-0 items-center gap-1.5 font-medium capitalize text-foreground/85">
-                            <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS_DOT[project.status]}`} />
+                            <span
+                                aria-hidden="true"
+                                className={`size-1.5 rounded-full ${STATUS_DOT[project.status]}`}
+                            />
                             {project.status.replaceAll('_', ' ')}
                         </span>
-                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span aria-hidden="true" className="opacity-40">
+                            ·
+                        </span>
                         <span className="truncate">
                             {project.type === 'greenfield' ? 'Greenfield' : 'Ongoing'}
                         </span>
@@ -102,10 +107,7 @@ export function ProjectCard({
                                         Archive project
                                     </DropdownMenuItem>
                                 )}
-                                <DropdownMenuItem
-                                    variant="destructive"
-                                    onSelect={() => onDelete(project)}
-                                >
+                                <DropdownMenuItem variant="destructive" onSelect={() => onDelete(project)}>
                                     <Trash2 className="size-3.5" />
                                     Delete project
                                 </DropdownMenuItem>

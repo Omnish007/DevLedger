@@ -55,7 +55,8 @@ export function TaskActiveTimerBanner({
                                 className="truncate text-left text-[13px] font-medium text-foreground hover:text-primary hover:underline"
                             >
                                 <span className="font-normal text-muted-foreground">
-                                    {activeTimer.recoveryRequired ? 'Interrupted timer' : 'Timer running'} ·{' '}
+                                    {activeTimer.recoveryRequired ? 'Interrupted timer' : 'Timer running'}{' '}
+                                    ·{' '}
                                 </span>
                                 {timerTitle}
                             </button>

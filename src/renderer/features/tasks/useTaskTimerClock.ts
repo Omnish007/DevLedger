@@ -10,7 +10,8 @@ export function computeTimerElapsed(activeTimer: ActiveTimerRecord, nowMs = Date
     const elapsedMs = Number.isFinite(startedAtMs) ? Math.max(0, endMs - startedAtMs) : 0;
     const elapsedHours = elapsedMs / 3_600_000;
     const crossedLocalDay = Boolean(
-        Number.isFinite(startedAtMs) && new Date(startedAtMs).toDateString() !== new Date(endMs).toDateString(),
+        Number.isFinite(startedAtMs) &&
+        new Date(startedAtMs).toDateString() !== new Date(endMs).toDateString(),
     );
     const elapsedLabel = `${String(Math.floor(elapsedMs / 3_600_000)).padStart(2, '0')}:${String(Math.floor((elapsedMs % 3_600_000) / 60_000)).padStart(2, '0')}:${String(Math.floor((elapsedMs % 60_000) / 1_000)).padStart(2, '0')}`;
     return { elapsedHours, crossedLocalDay, elapsedLabel };

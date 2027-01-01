@@ -153,9 +153,7 @@ export function hydrateNoteSearchResults(db: Database.Database, results: SearchR
         const needsHash = summary.length > 0 || metaHash !== null;
         const metaStale = needsHash && metaHash !== computeContentHash(meta.content_or_snippet || '');
         const excerpt =
-            item.excerpt ||
-            summary ||
-            stripHtmlToPlainText(meta.content_or_snippet || '').slice(0, 180);
+            item.excerpt || summary || stripHtmlToPlainText(meta.content_or_snippet || '').slice(0, 180);
         return {
             ...item,
             excerpt,
@@ -194,7 +192,9 @@ export function searchNotesRanked(context: SearchEntityContext): {
             )
             .all(...params, limit) as SearchRow;
         return {
-            lists: [rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRowLightweight(r, false) }))],
+            lists: [
+                rows.map((r) => ({ key: `note:${String(r['id'])}`, item: mapNoteRowLightweight(r, false) })),
+            ],
             weights: [1],
         };
     }

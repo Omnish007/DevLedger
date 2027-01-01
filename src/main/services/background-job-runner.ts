@@ -104,8 +104,7 @@ export class BackgroundJobRunner {
         );
         while (Date.now() < deadline) {
             const row = selectStatus.get(id) as
-                | Pick<BackgroundJobRow, 'status' | 'result_json' | 'error_message'>
-                | undefined;
+                Pick<BackgroundJobRow, 'status' | 'result_json' | 'error_message'> | undefined;
             if (!row) throw new Error('The queued background job could not be found.');
             if (row.status === 'succeeded')
                 return (row.result_json ? JSON.parse(row.result_json) : null) as T;
@@ -133,7 +132,9 @@ export class BackgroundJobRunner {
                         const row = claimNextBackgroundJob(this.db, this.workerId, supportedKinds);
                         if (!row) break;
                         const controller = new AbortController();
-                        const promise = this.execute(row, controller).finally(() => this.active.delete(row.id));
+                        const promise = this.execute(row, controller).finally(() =>
+                            this.active.delete(row.id),
+                        );
                         this.active.set(row.id, { controller, promise });
                     }
                 }

@@ -43,9 +43,7 @@ export function VirtualList<T>({
             const nextHeight = Math.max(itemHeight, viewport.clientHeight);
             setViewportHeight(nextHeight);
             const next = computeRange(viewport.scrollTop, nextHeight, latestBoundsRef.current.count);
-            setRange((prev) =>
-                prev.start === next.start && prev.end === next.end ? prev : next,
-            );
+            setRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
         };
         measure();
         if (typeof ResizeObserver === 'undefined') {

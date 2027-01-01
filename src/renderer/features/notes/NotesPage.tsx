@@ -315,14 +315,19 @@ export function NotesPage({
                 class: 'min-h-[420px] max-w-none px-0 py-2 text-[14px] leading-[1.75] outline-none focus:outline-none prose-editor',
             },
         },
-        onCreate: ({ editor: c }) => { editorRef.current = c; },
+        onCreate: ({ editor: c }) => {
+            editorRef.current = c;
+        },
         onUpdate: ({ editor: c }) => handleEditorUpdate(c),
     });
     editorRef.current = editor;
 
     persistSelectedRef.current = async () => {
         if (!selectedId) return;
-        const latestHtml = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current.getHTML() : contentRef.current;
+        const latestHtml =
+            editorRef.current && !editorRef.current.isDestroyed
+                ? editorRef.current.getHTML()
+                : contentRef.current;
         contentRef.current = latestHtml;
         const input = { title, content: latestHtml, projectId: projectId || null };
         if (selected?.locked) {
@@ -716,7 +721,10 @@ export function NotesPage({
                     filterProjectId={filterProjectId}
                     projectNames={projectNames}
                     onCreateNote={(target) => void createNote(target)}
-                    onToggleArchived={() => { setNotesOffset(0); setShowArchived((prev) => !prev); }}
+                    onToggleArchived={() => {
+                        setNotesOffset(0);
+                        setShowArchived((prev) => !prev);
+                    }}
                     onToggleCheck={(id, shiftKey) =>
                         noteSelection.toggleOne(
                             id,
@@ -738,12 +746,16 @@ export function NotesPage({
                         await loadNotesPage();
                     }}
                     onBulkError={setError}
-                    onFilterChange={(next) => { setNotesOffset(0); setFilter(next); }}
+                    onFilterChange={(next) => {
+                        setNotesOffset(0);
+                        setFilter(next);
+                    }}
                     onClearProjectFilter={() => setFilterProjectId('')}
                     onSelectNote={(id) => void selectNote(id)}
                     onNoteUpdated={(u) => {
                         applyNote(u);
-                        if (u.id === selectedIdRef.current && !isDirty.current) setProjectId(u.projectId ?? '');
+                        if (u.id === selectedIdRef.current && !isDirty.current)
+                            setProjectId(u.projectId ?? '');
                     }}
                     onPageChange={(nextOffset) => {
                         void (async () => {
@@ -782,8 +794,14 @@ export function NotesPage({
                                     projectLabel={projectNames[projectId]}
                                     saveState={saveState}
                                     connectionCount={connectionCount}
-                                    onProjectChange={(v) => { isDirty.current = true; setProjectId(v); setSaveState('idle'); }}
-                                    onProjectChoice={(c) => c && setPickedProjectNames((cur) => ({ ...cur, [c.id]: c.label }))}
+                                    onProjectChange={(v) => {
+                                        isDirty.current = true;
+                                        setProjectId(v);
+                                        setSaveState('idle');
+                                    }}
+                                    onProjectChoice={(c) =>
+                                        c && setPickedProjectNames((cur) => ({ ...cur, [c.id]: c.label }))
+                                    }
                                     onOpenInspector={() => setInspectorOpen(true)}
                                     isPinned={!selected.locked && Boolean(selected.isPinned)}
                                     onTogglePin={togglePin}
@@ -858,7 +876,15 @@ export function NotesPage({
                                     secretDialogProps={secretBlocks.dialogProps}
                                     onInspectorOpenChange={setInspectorOpen}
                                     onVersionsOpenChange={setVersionsOpen}
-                                    onVersionRestored={(r) => { setTitle(r.title); contentRef.current = r.content; setContent(r.content); isDirty.current = false; editor?.commands.setContent(r.content, { emitUpdate: false }); applyNote(r); setSaveState('saved'); }}
+                                    onVersionRestored={(r) => {
+                                        setTitle(r.title);
+                                        contentRef.current = r.content;
+                                        setContent(r.content);
+                                        isDirty.current = false;
+                                        editor?.commands.setContent(r.content, { emitUpdate: false });
+                                        applyNote(r);
+                                        setSaveState('saved');
+                                    }}
                                     onNavigateTarget={onNavigateTarget}
                                     onCreateTaskFromNote={() => void createLinkedTaskFromNote()}
                                     onCloseContact={() => setContactPreview(null)}

@@ -257,10 +257,7 @@ export function ProjectsPage({
                     className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
                 >
                     {Array.from({ length: 6 }).map((_, index) => (
-                        <div
-                            key={index}
-                            className="settings-group space-y-3 p-4"
-                        >
+                        <div key={index} className="settings-group space-y-3 p-4">
                             <div className="flex items-center justify-between gap-2">
                                 <Skeleton className="h-3.5 w-20 rounded-sm" />
                                 <Skeleton className="h-3 w-14 rounded-sm" />

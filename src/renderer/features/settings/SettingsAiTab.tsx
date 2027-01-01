@@ -57,7 +57,10 @@ function ModelSettingRow({
                         <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                             <span
                                 aria-hidden="true"
-                                className={cn('size-1.5 rounded-full', isInstalled ? 'bg-success' : 'bg-warning')}
+                                className={cn(
+                                    'size-1.5 rounded-full',
+                                    isInstalled ? 'bg-success' : 'bg-warning',
+                                )}
                             />
                             {isInstalled ? 'Installed' : 'Not pulled'}
                         </span>
@@ -242,14 +245,19 @@ export function SettingsAiTab({
                                         aria-hidden="true"
                                         className={cn(
                                             'size-1.5 rounded-full',
-                                            connected ? 'bg-success' : ollamaStatus ? 'bg-warning' : 'bg-muted-foreground/40',
+                                            connected
+                                                ? 'bg-success'
+                                                : ollamaStatus
+                                                  ? 'bg-warning'
+                                                  : 'bg-muted-foreground/40',
                                         )}
                                     />
                                     {statusText}
                                 </span>
                             </div>
                             <p className="settings-row-desc">
-                                Only needed if you work air-gapped. With MCP enabled, your existing LLM handles reasoning directly.
+                                Only needed if you work air-gapped. With MCP enabled, your existing LLM
+                                handles reasoning directly.
                             </p>
                         </div>
                         <Button
@@ -400,7 +408,9 @@ export function SettingsAiTab({
                     <div className="settings-row">
                         <div className="space-y-0.5">
                             <p className="settings-row-title">Maintenance</p>
-                            <p className="settings-row-desc">Clear cached answers or remove stored vectors.</p>
+                            <p className="settings-row-desc">
+                                Clear cached answers or remove stored vectors.
+                            </p>
                         </div>
                         <div className="flex items-center gap-2">
                             <Button
@@ -435,7 +445,11 @@ export function SettingsAiTab({
                     className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover/50 hover:text-foreground"
                 >
                     <span className="inline-flex items-center gap-1.5 font-medium">
-                        {showTechnical ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                        {showTechnical ? (
+                            <ChevronDown className="size-3.5" />
+                        ) : (
+                            <ChevronRight className="size-3.5" />
+                        )}
                         Technical details
                     </span>
                     <span className="font-mono text-[11px] opacity-75">127.0.0.1:11434</span>
@@ -454,7 +468,9 @@ export function SettingsAiTab({
                         </div>
                         <div>
                             <p className="text-[11px] text-muted-foreground">Retrieval pipeline</p>
-                            <p className="font-mono text-foreground">Convex Fusion · 8,192 ctx · 1,500 chars</p>
+                            <p className="font-mono text-foreground">
+                                Convex Fusion · 8,192 ctx · 1,500 chars
+                            </p>
                         </div>
                         <div>
                             <p className="text-[11px] text-muted-foreground">Last built</p>

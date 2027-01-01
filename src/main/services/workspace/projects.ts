@@ -389,7 +389,12 @@ export class WorkspaceProjectsService extends WorkspaceContactsService {
                     cascadeFolderIds: activeFolders.map((folder) => folder.id),
                 },
             });
-            this.addActivity('project', id, 'deleted', `Moved project ${project.name} and its items to trash`);
+            this.addActivity(
+                'project',
+                id,
+                'deleted',
+                `Moved project ${project.name} and its items to trash`,
+            );
             result = {
                 ...result,
                 deletedTasks: activeTasks.length,

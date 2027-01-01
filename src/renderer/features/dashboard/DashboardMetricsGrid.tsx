@@ -31,11 +31,7 @@ export function DashboardMetricsGrid({
                           ? 'text-warning-foreground'
                           : 'text-foreground';
                 const dotColor =
-                    item.tone === 'danger'
-                        ? 'bg-danger'
-                        : item.tone === 'warning'
-                          ? 'bg-warning'
-                          : null;
+                    item.tone === 'danger' ? 'bg-danger' : item.tone === 'warning' ? 'bg-warning' : null;
                 return (
                     <button
                         key={item.label}
@@ -46,7 +42,10 @@ export function DashboardMetricsGrid({
                         <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
                                 {dotColor && (
-                                    <span aria-hidden="true" className={cn('size-1.5 rounded-full', dotColor)} />
+                                    <span
+                                        aria-hidden="true"
+                                        className={cn('size-1.5 rounded-full', dotColor)}
+                                    />
                                 )}
                                 {item.label}
                             </span>

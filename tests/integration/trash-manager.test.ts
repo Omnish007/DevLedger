@@ -204,9 +204,11 @@ test('removeProject supports detach (keep items without project) and cascade (tr
         assert.equal(workspace.getTaskById(cTask.id), null);
         assert.throws(() => workspace.getNoteById(cNote.id));
         assert.equal(
-            (db.prepare('SELECT deleted_at FROM note_folders WHERE id = ?').get('cascade-folder') as {
-                deleted_at: string | null;
-            }).deleted_at !== null,
+            (
+                db.prepare('SELECT deleted_at FROM note_folders WHERE id = ?').get('cascade-folder') as {
+                    deleted_at: string | null;
+                }
+            ).deleted_at !== null,
             true,
         );
 
@@ -216,15 +218,19 @@ test('removeProject supports detach (keep items without project) and cascade (tr
         assert.equal(workspace.getTaskById(cTask.id)?.projectId, pCascade.id);
         assert.equal(workspace.getNoteById(cNote.id).projectId, pCascade.id);
         assert.equal(
-            (db.prepare('SELECT deleted_at FROM documents WHERE id = ?').get(cDoc.id) as {
-                deleted_at: string | null;
-            }).deleted_at,
+            (
+                db.prepare('SELECT deleted_at FROM documents WHERE id = ?').get(cDoc.id) as {
+                    deleted_at: string | null;
+                }
+            ).deleted_at,
             null,
         );
         assert.equal(
-            (db.prepare('SELECT deleted_at FROM note_folders WHERE id = ?').get('cascade-folder') as {
-                deleted_at: string | null;
-            }).deleted_at,
+            (
+                db.prepare('SELECT deleted_at FROM note_folders WHERE id = ?').get('cascade-folder') as {
+                    deleted_at: string | null;
+                }
+            ).deleted_at,
             null,
         );
         assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);

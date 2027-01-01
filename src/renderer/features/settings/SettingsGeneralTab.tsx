@@ -228,7 +228,9 @@ export function SettingsGeneralTab({
                                     );
                                     onMessage('Test reminder notification sent.');
                                 })()
-                                    .catch((e) => onError(friendlyError(e, 'Could not send test notification.')))
+                                    .catch((e) =>
+                                        onError(friendlyError(e, 'Could not send test notification.')),
+                                    )
                                     .finally(() => onSavingChange(false));
                             }}
                         >

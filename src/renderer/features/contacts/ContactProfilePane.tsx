@@ -40,7 +40,9 @@ export function ContactProfilePane({
                             <span className="capitalize">{contact.role.replaceAll('_', ' ')}</span>
                             {contact.company && (
                                 <>
-                                    <span aria-hidden="true" className="opacity-45">·</span>
+                                    <span aria-hidden="true" className="opacity-45">
+                                        ·
+                                    </span>
                                     <span>{contact.company}</span>
                                 </>
                             )}
@@ -123,7 +125,9 @@ export function ContactProfilePane({
 
             {contact.projectIds.length > 0 && (
                 <div className="py-4">
-                    <h3 className="mb-2 text-[11px] font-medium text-muted-foreground">Associated projects</h3>
+                    <h3 className="mb-2 text-[11px] font-medium text-muted-foreground">
+                        Associated projects
+                    </h3>
                     <div className="flex flex-wrap gap-1.5">
                         {contact.projectIds.map((pid) => (
                             <button

@@ -92,9 +92,7 @@ export function SettingsSystemTab() {
         }
     }, [activityOffset, jobsOffset]);
 
-    const hasActiveJobs = jobsPage.items.some(
-        (job) => job.status === 'queued' || job.status === 'running',
-    );
+    const hasActiveJobs = jobsPage.items.some((job) => job.status === 'queued' || job.status === 'running');
     useEffect(() => {
         void refresh();
         const intervalMs = hasActiveJobs ? 3000 : 15000;
@@ -218,7 +216,10 @@ export function SettingsSystemTab() {
                                     <div className="flex flex-wrap items-center gap-2.5">
                                         <span
                                             aria-hidden="true"
-                                            className={cn('size-1.5 shrink-0 rounded-full', jobStatusDot(job.status))}
+                                            className={cn(
+                                                'size-1.5 shrink-0 rounded-full',
+                                                jobStatusDot(job.status),
+                                            )}
                                         />
                                         <span className="min-w-0 flex-1 truncate settings-row-title">
                                             {JOB_LABELS[job.kind] ?? job.kind}

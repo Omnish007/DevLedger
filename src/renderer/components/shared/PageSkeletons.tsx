@@ -3,7 +3,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 /** Exact VS Code/Obsidian tree silhouette shown while Explorer folders & notes hydrate. */
 export function NotesExplorerSkeleton() {
     return (
-        <div role="status" aria-label="Loading notes explorer" className="min-h-0 flex-1 space-y-3 px-2.5 py-2.5">
+        <div
+            role="status"
+            aria-label="Loading notes explorer"
+            className="min-h-0 flex-1 space-y-3 px-2.5 py-2.5"
+        >
             <div className="space-y-1.5">
                 <Skeleton className="ml-1 h-3 w-16 rounded-sm" />
                 <div className="flex h-7 items-center gap-2 pl-5 pr-2">
@@ -77,7 +81,11 @@ export function NotesListSkeleton({ count = 5 }: { count?: number }) {
 /** Exact full editor skeleton matching header, toolbar, title, prose lines, and status bar. */
 export function NotesEditorSkeleton() {
     return (
-        <div role="status" aria-label="Loading note editor" className="flex h-full min-h-0 flex-1 flex-col bg-card">
+        <div
+            role="status"
+            aria-label="Loading note editor"
+            className="flex h-full min-h-0 flex-1 flex-col bg-card"
+        >
             <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/75 px-5 sm:px-6">
                 <div className="flex items-center gap-2">
                     <Skeleton className="size-3.5 rounded-sm" />
@@ -136,7 +144,11 @@ export function NotesEditorSkeleton() {
 /** Exact search result list skeleton matching SearchResultsList cards. */
 export function SearchResultsSkeleton({ count = 4 }: { count?: number }) {
     return (
-        <div role="status" aria-label="Searching workspace" className="divide-y divide-border/70 rounded-xl border border-border bg-card">
+        <div
+            role="status"
+            aria-label="Searching workspace"
+            className="divide-y divide-border/70 rounded-xl border border-border bg-card"
+        >
             {Array.from({ length: count }).map((_, i) => (
                 <div key={i} className="space-y-2 px-4 py-3.5">
                     <div className="flex items-center justify-between gap-2">

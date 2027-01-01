@@ -104,12 +104,16 @@ export function SettingsVaultTab({
                             <div className="flex items-center gap-2">
                                 <p className="settings-row-title">Protected notes vault</p>
                                 <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                                    <span aria-hidden="true" className={cn('size-1.5 rounded-full', statusDot)} />
+                                    <span
+                                        aria-hidden="true"
+                                        className={cn('size-1.5 rounded-full', statusDot)}
+                                    />
                                     {statusLabel}
                                 </span>
                             </div>
                             <p className="settings-row-desc">
-                                AES-256-GCM encryption with Argon2id key derivation for sensitive notes and files.
+                                AES-256-GCM encryption with Argon2id key derivation for sensitive notes and
+                                files.
                             </p>
                         </div>
                         {vaultStatus.configured && vaultStatus.unlocked && (
@@ -173,9 +177,7 @@ export function SettingsVaultTab({
                                 </label>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-3">
-                                <p className="settings-row-desc">
-                                    Passphrases are never written to disk.
-                                </p>
+                                <p className="settings-row-desc">Passphrases are never written to disk.</p>
                                 <Button
                                     type="submit"
                                     size="sm"
@@ -212,7 +214,12 @@ export function SettingsVaultTab({
                                 />
                             </label>
                             <div className="flex flex-wrap items-center gap-2">
-                                <Button type="submit" size="sm" className="h-8 text-xs" disabled={saving || !passphrase}>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    className="h-8 text-xs"
+                                    disabled={saving || !passphrase}
+                                >
                                     Unlock vault
                                 </Button>
                                 <Button
@@ -328,7 +335,10 @@ export function SettingsVaultTab({
                 <div className="settings-group">
                     <div className="settings-row">
                         <div className="min-w-0 flex-1 space-y-0.5">
-                            <Label htmlFor="vault-inactivity-timeout" className="settings-row-title cursor-pointer">
+                            <Label
+                                htmlFor="vault-inactivity-timeout"
+                                className="settings-row-title cursor-pointer"
+                            >
                                 Auto-lock timeout
                             </Label>
                             <p className="settings-row-desc">
@@ -361,11 +371,15 @@ export function SettingsVaultTab({
                     {vaultStatus.configured && (
                         <div className="settings-row items-start">
                             <div className="min-w-0 flex-1 space-y-0.5">
-                                <Label htmlFor="vault-device-unlock" className="settings-row-title cursor-pointer">
+                                <Label
+                                    htmlFor="vault-device-unlock"
+                                    className="settings-row-title cursor-pointer"
+                                >
                                     Unlock automatically with this device
                                 </Label>
                                 <p className="settings-row-desc">
-                                    Stores the random vault key in the OS credential store (not your passphrase).
+                                    Stores the random vault key in the OS credential store (not your
+                                    passphrase).
                                 </p>
                             </div>
                             <Checkbox
@@ -379,7 +393,9 @@ export function SettingsVaultTab({
                                         await onConfigureVaultDeviceUnlock(en);
                                         await onSettingChange('vault.deviceUnlockEnabled', en);
                                         setMessage(
-                                            en ? 'OS keychain unlock enabled.' : 'OS keychain unlock disabled.',
+                                            en
+                                                ? 'OS keychain unlock enabled.'
+                                                : 'OS keychain unlock disabled.',
                                         );
                                     }, 'Device unlock could not be updated.')
                                 }

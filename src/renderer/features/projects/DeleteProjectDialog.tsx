@@ -147,7 +147,9 @@ export function DeleteProjectDialog({ project, onClose, onConfirm }: DeleteProje
                         <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5">
                                 <Trash2 className="size-3.5 text-danger-foreground" aria-hidden="true" />
-                                <span className="settings-row-title">Move project and all items to Trash</span>
+                                <span className="settings-row-title">
+                                    Move project and all items to Trash
+                                </span>
                             </div>
                             <p className="settings-row-desc">
                                 Moves tasks, unlocked notes, documents, and folders to Trash together so you

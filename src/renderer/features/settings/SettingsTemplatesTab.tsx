@@ -156,7 +156,12 @@ export function SettingsTemplatesTab() {
                                 .
                             </p>
                         </div>
-                        <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => openCreate()}>
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="h-8 gap-1.5 text-xs"
+                            onClick={() => openCreate()}
+                        >
                             <Plus className="size-3.5" aria-hidden="true" />
                             New template
                         </Button>
@@ -210,7 +215,8 @@ export function SettingsTemplatesTab() {
                         <div className="flex items-center gap-3 border-t border-border/70 px-4 py-5 text-xs text-muted-foreground">
                             <FileCode2 className="size-4 shrink-0 opacity-60" aria-hidden="true" />
                             <span>
-                                No custom templates yet. Create one above or duplicate a built-in structure below.
+                                No custom templates yet. Create one above or duplicate a built-in structure
+                                below.
                             </span>
                         </div>
                     )}

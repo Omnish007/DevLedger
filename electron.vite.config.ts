@@ -34,9 +34,7 @@ export default defineConfig({
                         if (/[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/.test(id)) {
                             return 'vendor-react';
                         }
-                        if (
-                            /[\\/]node_modules[\\/](?:@floating-ui|radix-ui|@radix-ui|cmdk)[\\/]/.test(id)
-                        ) {
+                        if (/[\\/]node_modules[\\/](?:@floating-ui|radix-ui|@radix-ui|cmdk)[\\/]/.test(id)) {
                             return 'vendor-ui';
                         }
                         // Leave editor libraries (@tiptap, prosemirror, lowlight, highlight.js) to automatic

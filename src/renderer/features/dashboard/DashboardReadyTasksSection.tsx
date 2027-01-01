@@ -124,7 +124,10 @@ export function DashboardReadyTasksSection({
                                             </span>
                                             {task.status === 'in_progress' && (
                                                 <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-info-foreground">
-                                                    <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className="size-1.5 rounded-full bg-info"
+                                                    />
                                                     In progress
                                                 </span>
                                             )}
@@ -142,14 +145,19 @@ export function DashboardReadyTasksSection({
                                             {task.estimateMinutes !== null && (
                                                 <>
                                                     <span>·</span>
-                                                    <span className="tabular-nums">{task.estimateMinutes}m</span>
+                                                    <span className="tabular-nums">
+                                                        {task.estimateMinutes}m
+                                                    </span>
                                                 </>
                                             )}
                                         </div>
                                     </button>
                                     {priorityDot && (
                                         <span className="hidden shrink-0 items-center gap-1 text-[11px] capitalize text-muted-foreground sm:inline-flex">
-                                            <span aria-hidden="true" className={cn('size-1.5 rounded-full', priorityDot)} />
+                                            <span
+                                                aria-hidden="true"
+                                                className={cn('size-1.5 rounded-full', priorityDot)}
+                                            />
                                             {task.priority}
                                         </span>
                                     )}
@@ -177,7 +185,12 @@ export function DashboardReadyTasksSection({
                         <CheckCircle2 className="mb-1.5 size-4 opacity-60" />
                         <p className="font-medium text-foreground">No unblocked tasks queued</p>
                         <p className="mt-0.5">Create a task or resolve a blocker to keep moving.</p>
-                        <Button className="mt-3 h-7 text-xs" size="sm" variant="outline" onClick={onOpenTasks}>
+                        <Button
+                            className="mt-3 h-7 text-xs"
+                            size="sm"
+                            variant="outline"
+                            onClick={onOpenTasks}
+                        >
                             View tasks
                         </Button>
                     </div>

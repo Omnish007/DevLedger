@@ -20,9 +20,9 @@ export function NoteMemoryCardStrip({ note }: { note: NoteRecord }) {
     const [open, setOpen] = useState(false);
     const hasCard = Boolean(
         note.aiSummary ||
-            (note.aiKeyFacts && note.aiKeyFacts.length > 0) ||
-            (note.aiSearchTerms && note.aiSearchTerms.length > 0) ||
-            (note.lifecycleStatus && note.lifecycleStatus !== 'active'),
+        (note.aiKeyFacts && note.aiKeyFacts.length > 0) ||
+        (note.aiSearchTerms && note.aiSearchTerms.length > 0) ||
+        (note.lifecycleStatus && note.lifecycleStatus !== 'active'),
     );
     if (!hasCard || note.locked) return null;
 
@@ -81,7 +81,9 @@ export function NoteMemoryCardStrip({ note }: { note: NoteRecord }) {
                     )}
                     {note.aiSearchTerms && note.aiSearchTerms.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1">
-                            <span className="mr-1 text-[11px] font-medium text-muted-foreground">Keywords</span>
+                            <span className="mr-1 text-[11px] font-medium text-muted-foreground">
+                                Keywords
+                            </span>
                             {note.aiSearchTerms.map((term) => (
                                 <span
                                     key={term}

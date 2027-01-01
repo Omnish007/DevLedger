@@ -122,7 +122,9 @@ export function NotesSidebar({
     const prevPinnedCountRef = useRef(pinnedCount);
     useEffect(() => {
         if (pinnedCount > prevPinnedCountRef.current) {
-            setExpandedKeys((prev) => (prev.has('section:pinned') ? prev : new Set([...prev, 'section:pinned'])));
+            setExpandedKeys((prev) =>
+                prev.has('section:pinned') ? prev : new Set([...prev, 'section:pinned']),
+            );
         }
         prevPinnedCountRef.current = pinnedCount;
     }, [pinnedCount]);

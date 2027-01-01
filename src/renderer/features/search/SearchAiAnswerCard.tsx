@@ -12,11 +12,15 @@ export function SearchAiAnswerCard({ aiSummary, onOpenResult }: SearchAiAnswerCa
             <div className="mb-2 flex items-center gap-2 text-[11px] text-muted-foreground">
                 <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
                 <h2 className="font-medium text-foreground">AI answer</h2>
-                <span aria-hidden="true" className="opacity-40">·</span>
+                <span aria-hidden="true" className="opacity-40">
+                    ·
+                </span>
                 <span className="font-mono">{aiSummary.model}</span>
                 {aiSummary.cached && (
                     <>
-                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span aria-hidden="true" className="opacity-40">
+                            ·
+                        </span>
                         <span>Cached</span>
                     </>
                 )}

@@ -331,7 +331,8 @@ export function restoreFromTrash(
                         'SELECT id, project_id, parent_id, title FROM tasks WHERE id = ? AND deleted_at IS NOT NULL',
                     )
                     .get(entityId) as
-                    { id: string; project_id: string | null; parent_id: string | null; title: string } | undefined;
+                    | { id: string; project_id: string | null; parent_id: string | null; title: string }
+                    | undefined;
                 if (!row) throw new Error('Trashed task not found.');
                 let resolvedProjectId: string | null;
                 if (targetProjectId !== undefined) {
@@ -354,7 +355,8 @@ export function restoreFromTrash(
                 if (nextParentId) {
                     const parentRow = db
                         .prepare('SELECT project_id, deleted_at FROM tasks WHERE id = ?')
-                        .get(nextParentId) as { project_id: string | null; deleted_at: string | null } | undefined;
+                        .get(nextParentId) as
+                        { project_id: string | null; deleted_at: string | null } | undefined;
                     if (
                         !parentRow ||
                         parentRow.deleted_at !== null ||
@@ -546,9 +548,9 @@ export async function purgeFromTrash(
                     deletePolymorphicArtifacts(db, 'task', t.id);
                 }
                 // Clear parent_id self-references first so ON DELETE RESTRICT does not block deletion
-                db.prepare('UPDATE tasks SET parent_id = NULL WHERE project_id = ? AND deleted_at IS NOT NULL').run(
-                    entityId,
-                );
+                db.prepare(
+                    'UPDATE tasks SET parent_id = NULL WHERE project_id = ? AND deleted_at IS NOT NULL',
+                ).run(entityId);
                 db.prepare('DELETE FROM tasks WHERE project_id = ? AND deleted_at IS NOT NULL').run(entityId);
 
                 const deletedNotes = db

@@ -173,7 +173,9 @@ export function DashboardAttentionQueue({
                                     </button>
                                 )}
                                 {item.followUpAt && (
-                                    <span className="tabular-nums">· Follow up {formatDate(item.followUpAt)}</span>
+                                    <span className="tabular-nums">
+                                        · Follow up {formatDate(item.followUpAt)}
+                                    </span>
                                 )}
                             </div>
                         </div>
@@ -212,7 +214,9 @@ export function DashboardAttentionQueue({
                     >
                         <PauseCircle className="size-3.5 shrink-0 text-info" aria-hidden="true" />
                         <div className="min-w-0 flex-1">
-                            <div className="truncate text-[13px] font-medium text-foreground">{task.title}</div>
+                            <div className="truncate text-[13px] font-medium text-foreground">
+                                {task.title}
+                            </div>
                             <div className="mt-0.5 text-[11px] text-muted-foreground">
                                 {projectName(task.projectId)} · Waiting on external follow-up
                             </div>

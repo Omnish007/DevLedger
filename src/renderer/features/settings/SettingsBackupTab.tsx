@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clipboard, Download, Upload } from 'lucide-react';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    ChevronDown,
+    ChevronRight,
+    Clipboard,
+    Download,
+    Upload,
+} from 'lucide-react';
 import type { BackupCreationResult } from '@shared/contracts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -220,9 +228,9 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                     </button>
                     {showVerification && (
                         <div className="border-t border-border/70 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-                            Snapshots run automatically every 30 minutes when a secure OS keychain is
-                            present, restore-verify into an isolated copy before retention cleanup, and
-                            mirror atomically to mounted external volumes.
+                            Snapshots run automatically every 30 minutes when a secure OS keychain is present,
+                            restore-verify into an isolated copy before retention cleanup, and mirror
+                            atomically to mounted external volumes.
                         </div>
                     )}
                 </div>
@@ -247,7 +255,10 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                         className="settings-row flex-col items-stretch sm:flex-row sm:items-center"
                     >
                         <div className="min-w-0 flex-1 space-y-0.5">
-                            <Label htmlFor="backup-create-passphrase" className="settings-row-title cursor-pointer">
+                            <Label
+                                htmlFor="backup-create-passphrase"
+                                className="settings-row-title cursor-pointer"
+                            >
                                 Backup passphrase
                             </Label>
                             <p className="settings-row-desc">
@@ -335,7 +346,10 @@ export function SettingsBackupTab(props: SettingsBackupTabProps) {
                         className="settings-row flex-col items-stretch sm:flex-row sm:items-center"
                     >
                         <div className="min-w-0 flex-1 space-y-0.5">
-                            <Label htmlFor="backup-restore-secret" className="settings-row-title cursor-pointer">
+                            <Label
+                                htmlFor="backup-restore-secret"
+                                className="settings-row-title cursor-pointer"
+                            >
                                 Restore from archive ({useBackupRecovery ? 'Recovery key' : 'Passphrase'})
                             </Label>
                             <p className="settings-row-desc">

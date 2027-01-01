@@ -406,7 +406,9 @@ export class SemanticIndexer {
                                 'DELETE FROM semantic_chunk_search WHERE chunk_id IN (SELECT id FROM semantic_chunks WHERE generation_id <> ?)',
                             )
                             .run(generation);
-                        this.db.prepare('DELETE FROM semantic_chunks WHERE generation_id <> ?').run(generation);
+                        this.db
+                            .prepare('DELETE FROM semantic_chunks WHERE generation_id <> ?')
+                            .run(generation);
                     } finally {
                         this.db.exec(SEMANTIC_CHUNK_SEARCH_TRIGGERS[1]!);
                     }

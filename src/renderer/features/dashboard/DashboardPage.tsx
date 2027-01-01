@@ -138,7 +138,12 @@ export function DashboardPage({
                 title="Overview"
                 description={storySubtitle}
                 actions={
-                    <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => onNavigate('tasks')}>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() => onNavigate('tasks')}
+                    >
                         Open Tasks
                     </Button>
                 }

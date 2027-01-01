@@ -1,7 +1,4 @@
-import {
-    semanticTaskTriggersSql,
-    TASK_SEARCH_TRIGGERS,
-} from './fts-schema.ts';
+import { semanticTaskTriggersSql, TASK_SEARCH_TRIGGERS } from './fts-schema.ts';
 
 /**
  * Migration v27: makes `tasks.project_id` nullable with `ON DELETE SET NULL`

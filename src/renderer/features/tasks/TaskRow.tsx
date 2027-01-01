@@ -179,7 +179,10 @@ export function TaskRow({
                             </span>
                         ) : relations?.activeBlockerReason ? (
                             <span className="inline-flex max-w-[220px] shrink-0 items-center gap-1 truncate text-warning-foreground">
-                                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+                                <span
+                                    aria-hidden="true"
+                                    className="size-1.5 shrink-0 rounded-full bg-warning"
+                                />
                                 Blocked: {relations.activeBlockerReason}
                             </span>
                         ) : null}
@@ -194,9 +197,7 @@ export function TaskRow({
                             </span>
                         )}
                         {(relations?.blocksCount ?? 0) > 0 && (
-                            <span className="shrink-0 tabular-nums">
-                                Unlocks {relations!.blocksCount}
-                            </span>
+                            <span className="shrink-0 tabular-nums">Unlocks {relations!.blocksCount}</span>
                         )}
                         {(relations?.linkCount ?? 0) > 0 && (
                             <span className="inline-flex shrink-0 items-center gap-0.5 tabular-nums">

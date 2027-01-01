@@ -32,7 +32,9 @@ export function NoteStatusBar({ note, content, onOpenVersions }: NoteStatusBarPr
                     </span>
                 ) : (
                     <>
-                        <span>{stats.words} {stats.words === 1 ? 'word' : 'words'}</span>
+                        <span>
+                            {stats.words} {stats.words === 1 ? 'word' : 'words'}
+                        </span>
                         {stats.readMins > 0 && (
                             <>
                                 <span className="opacity-35">·</span>
@@ -51,7 +53,8 @@ export function NoteStatusBar({ note, content, onOpenVersions }: NoteStatusBarPr
                         {stats.leaks > 0 && (
                             <span className="inline-flex items-center gap-1 font-medium text-danger">
                                 <ShieldAlert className="size-3" />
-                                {stats.leaks} probable secret{stats.leaks > 1 ? 's' : ''} detected — move to Vault block
+                                {stats.leaks} probable secret{stats.leaks > 1 ? 's' : ''} detected — move to
+                                Vault block
                             </span>
                         )}
                     </>

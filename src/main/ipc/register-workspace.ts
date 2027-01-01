@@ -124,13 +124,7 @@ export function registerWorkspaceHandlers(register: IpcRegistrar, context: IpcHa
         z.tuple([idInput, z.enum(['detach', 'cascade']).optional()]),
         ([id, mode]) => {
             const result = workspace.removeProject(id, mode ?? 'detach');
-            dependencies.onWorkspaceMutated?.([
-                'project',
-                'task',
-                'note',
-                'document',
-                'trash',
-            ]);
+            dependencies.onWorkspaceMutated?.(['project', 'task', 'note', 'document', 'trash']);
             return result;
         },
     );

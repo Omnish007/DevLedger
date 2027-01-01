@@ -194,7 +194,9 @@ export function TasksPage({
                     setPageTasks(page.items);
                     setPageTotal(page.total);
                     const ids = [
-                        ...new Set(page.items.map((t) => t.projectId).filter((id): id is string => Boolean(id))),
+                        ...new Set(
+                            page.items.map((t) => t.projectId).filter((id): id is string => Boolean(id)),
+                        ),
                     ];
                     if (ids.length > 0) {
                         void window.devLedger.projects
@@ -628,7 +630,9 @@ export function TasksPage({
                                 contextOnly={contextOnly}
                                 collapsed={collapsedIds.has(task.id)}
                                 projectName={
-                                    task.projectId ? (projectNames[task.projectId] ?? 'Project') : 'No project'
+                                    task.projectId
+                                        ? (projectNames[task.projectId] ?? 'Project')
+                                        : 'No project'
                                 }
                                 activeTimer={activeTimer}
                                 relations={relationSummaries[task.id]}
@@ -681,9 +685,7 @@ export function TasksPage({
             />
             <TaskInspectorSheet
                 task={inspectedTask}
-                projectName={
-                    inspectedTask?.projectId ? projectNames[inspectedTask.projectId] : undefined
-                }
+                projectName={inspectedTask?.projectId ? projectNames[inspectedTask.projectId] : undefined}
                 activeTimer={activeTimer}
                 onClose={() => setInspectedTaskId(null)}
                 onEdit={beginEdit}

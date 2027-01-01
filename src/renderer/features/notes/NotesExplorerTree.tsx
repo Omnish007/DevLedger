@@ -410,52 +410,49 @@ export function NotesExplorerTree({
                             {pinnedNotes.length}
                         </span>
                     </button>
-                    {isExpanded('section:pinned') &&
-                        pinnedNotes.map((n) => renderNoteRow(n, 0, 'pinned'))}
+                    {isExpanded('section:pinned') && pinnedNotes.map((n) => renderNoteRow(n, 0, 'pinned'))}
                 </div>
             )}
 
             {/* Root-level notes and folders (no project assigned) are always visible directly at root */}
             {(!isFiltering || hasRootItems) && (
-            <div>
-                <div className="group flex h-6 items-center justify-between px-1.5">
-                    <span className="text-[11px] font-medium text-muted-foreground">
-                        Notes{hasRootItems ? ` (${rootNotes.length + rootFolders.length})` : ''}
-                    </span>
-                    <span className={ROW_ACTIONS_CLASS}>
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-5"
-                            title="New root note"
-                            aria-label="New root note"
-                            onClick={() => onCreateNote({ projectId: null, folderId: null })}
-                        >
-                            <Plus className="size-3" />
-                        </Button>
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-5"
-                            title="New root folder"
-                            aria-label="New root folder"
-                            onClick={() => onCreateFolder({ projectId: null, parentId: null })}
-                        >
-                            <FolderPlus className="size-3" />
-                        </Button>
-                    </span>
-                </div>
-                {hasRootItems ? (
-                    <div>
-                        {rootFolders.map((f) => renderFolderNode(f, 0))}
-                        {rootNotes.map((n) => renderNoteRow(n, 0, 'root'))}
+                <div>
+                    <div className="group flex h-6 items-center justify-between px-1.5">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                            Notes{hasRootItems ? ` (${rootNotes.length + rootFolders.length})` : ''}
+                        </span>
+                        <span className={ROW_ACTIONS_CLASS}>
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-5"
+                                title="New root note"
+                                aria-label="New root note"
+                                onClick={() => onCreateNote({ projectId: null, folderId: null })}
+                            >
+                                <Plus className="size-3" />
+                            </Button>
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-5"
+                                title="New root folder"
+                                aria-label="New root folder"
+                                onClick={() => onCreateFolder({ projectId: null, parentId: null })}
+                            >
+                                <FolderPlus className="size-3" />
+                            </Button>
+                        </span>
                     </div>
-                ) : (
-                    <p className="px-2 py-1 text-[11px] text-muted-foreground/65">
-                        No unassigned notes
-                    </p>
-                )}
-            </div>
+                    {hasRootItems ? (
+                        <div>
+                            {rootFolders.map((f) => renderFolderNode(f, 0))}
+                            {rootNotes.map((n) => renderNoteRow(n, 0, 'root'))}
+                        </div>
+                    ) : (
+                        <p className="px-2 py-1 text-[11px] text-muted-foreground/65">No unassigned notes</p>
+                    )}
+                </div>
             )}
 
             {projectIds.length > 0 && (
@@ -504,10 +501,7 @@ export function NotesExplorerTree({
                                             {totalInProj}
                                         </span>
                                     </span>
-                                    <span
-                                        className={ROW_ACTIONS_CLASS}
-                                        onClick={(e) => e.stopPropagation()}
-                                    >
+                                    <span className={ROW_ACTIONS_CLASS} onClick={(e) => e.stopPropagation()}>
                                         <Button
                                             size="icon"
                                             variant="ghost"
@@ -524,9 +518,7 @@ export function NotesExplorerTree({
                                             className="size-5"
                                             title="New folder"
                                             aria-label={`New folder in ${projectNames[pid] ?? 'project'}`}
-                                            onClick={() =>
-                                                onCreateFolder({ projectId: pid, parentId: null })
-                                            }
+                                            onClick={() => onCreateFolder({ projectId: pid, parentId: null })}
                                         >
                                             <FolderPlus className="size-3" />
                                         </Button>
@@ -562,8 +554,7 @@ export function NotesExplorerTree({
                             {lockedNotes.length}
                         </span>
                     </button>
-                    {isExpanded('section:vault') &&
-                        lockedNotes.map((n) => renderNoteRow(n, 0, 'vault'))}
+                    {isExpanded('section:vault') && lockedNotes.map((n) => renderNoteRow(n, 0, 'vault'))}
                 </div>
             )}
 
